@@ -49,6 +49,24 @@ class PriorityRoutingTests(unittest.TestCase):
         self.assertEqual(chosen, source)
         self.assertFalse(certain)
 
+    def test_source_metadata_uses_current_site_version(self):
+        for media_type in ("movie", "tv"):
+            with self.subTest(media_type=media_type):
+                bridge = self.bridge()
+                bridge.sc_api.side_effect = [
+                    [{"id": 71, "name": "Example", "slug": "example"}],
+                    [],
+                    [],
+                    {"valid": True, "version": "site-build"},
+                    {"tmdb_id": 123},
+                ]
+                rows = bridge.sc_candidates(["Example"], media_type)
+                self.assertEqual(rows[0]["tmdb_id"], 123)
+                bridge.sc_api.assert_any_call("GET", "/api/domain")
+                bridge.sc_api.assert_called_with(
+                    "GET", f"/api/metadata/{media_type}/71",
+                    params={"slug": "example", "version": "site-build"})
+
     def test_only_failed_tv_episode_is_handed_to_fallback(self):
         bridge = self.bridge()
         rows = [

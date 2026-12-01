@@ -233,10 +233,18 @@ class Bridge:
         ranked = sorted(candidates.values(), key=lambda item: max(
             (title_score(normalized(item.get("name", "")), name)
              for name in wanted), default=0.0), reverse=True)[:12]
+        if not ranked:
+            return ranked
+        # The source requires its current Inertia version for title metadata.
+        try:
+            site_version = self.sc_api("GET", "/api/domain").get("version") or ""
+        except requests.RequestException:
+            site_version = ""
         for item in ranked:
             try:
                 metadata = self.sc_api("GET", f"/api/metadata/{media_type}/{item['id']}",
-                                       params={"slug": item.get("slug", "")})
+                                       params={"slug": item.get("slug", ""),
+                                               "version": site_version})
                 item["tmdb_id"] = metadata.get("tmdb_id")
             except requests.RequestException:
                 item["tmdb_id"] = None
