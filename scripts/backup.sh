@@ -273,11 +273,16 @@ fi
 
 # SQL databases are dumped after their application writer is quiesced. Raw
 # PostgreSQL directories are never copied while running.
-# ONLYOFFICE keeps transient collaboration state in its bundled PostgreSQL.
-# pg_dump takes a consistent transaction snapshot; originals stay in Nextcloud.
+# ONLYOFFICE versions with bundled PostgreSQL store collaboration state there.
+# Community versions with in-process state have no SQL database to dump.
 if is_running BASE onlyoffice; then
-  "${BASE[@]}" exec -T --user postgres onlyoffice \
-    pg_dump --no-acl onlyoffice > "${STAGING_DIR}/onlyoffice.sql"
+  ONLYOFFICE_DUMP_TOOL=$("${BASE[@]}" exec -T onlyoffice sh -c 'command -v pg_dump || true')
+  if [[ -n ${ONLYOFFICE_DUMP_TOOL} ]]; then
+    "${BASE[@]}" exec -T --user postgres onlyoffice \
+      pg_dump --no-acl onlyoffice > "${STAGING_DIR}/onlyoffice.sql"
+  else
+    echo "ONLYOFFICE has no bundled PostgreSQL; skipping the collaboration database dump."
+  fi
 else
   echo "WARNING: ONLYOFFICE is not running; this snapshot has no new ONLYOFFICE dump." >&2
 fi
