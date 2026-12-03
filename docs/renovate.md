@@ -17,6 +17,9 @@ di interpretare le notifiche come aggiornamenti della produzione.
 
 - Tutti i servizi nei tre Compose del mini-PC sono rilevati; i servizi
   esclusivi del Raspberry e le dipendenze dei moduli locali sono fuori scope.
+- Actual Budget è rilevato tramite `ACTUAL_BUDGET_IMAGE` in `.env.example`.
+  Per aggiornare il container dopo la revisione della PR, seguire la
+  [procedura di aggiornamento](actual-budget.md#aggiornamenti).
 - Anche le versioni selezionate appositamente ricevono proposte. Una PR non
   autorizza l'aggiornamento e non verifica la compatibilitÃ  delle patch.
 - Aurral ha un avviso specifico: rivedere

@@ -35,6 +35,7 @@ soltanto dopo la scelta dell'hardware.
 | Stirling PDF | solo Tailnet, porta 8463, login amministratore | config su SSD + Restic, OCR italiano/inglese |
 | ONLYOFFICE Docs | Tailnet 8464 + risorse browser dell'editor su `cloud…/office/` | config su SSD + Restic, connettore nel DB Nextcloud |
 | Penpot | Tailnet 8470 + sottodominio via Cloudflare Tunnel, account su invito | PostgreSQL e asset su SSD + Restic |
+| Actual Budget | solo Tailnet, porta 8471, password del server | bilanci e database su SSD |
 | Jellyfin | Tailnet, porta 8446 | config su SSD, media su `/srv/media` |
 | Kapowarr | solo Tailnet, porta 8466 | DB su SSD, fumetti in `/srv/media/Comics`, libreria Jellyfin **Fumetti** |
 | Komga | solo Tailnet, porta 8467 | lettura pagina per pagina di `/srv/media/Comics`; account e progressi su SSD |
@@ -167,6 +168,7 @@ retention separati. Lo storico esistente viene migrato senza reinizializzarlo.
 - [Raspberry rack-pi, DNS secondario e backup remoto](docs/rack-pi.md)
 - [Renovate, PR degli aggiornamenti e notifiche Telegram](docs/renovate.md)
 - [Penpot sul mini PC, collaborazione esterna e ripristino](docs/penpot.md)
+- [Actual Budget sul mini PC](docs/actual-budget.md)
 - [Accesso remoto e sicurezza](docs/security.md)
 - [Configurazione iniziale dei servizi](docs/service-setup.md)
 - [Cockpit Files e gestione amministrativa del mini PC](docs/cockpit-files.md)
