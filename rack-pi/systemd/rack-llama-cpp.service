@@ -1,0 +1,23 @@
+[Unit]
+Description=llama.cpp model server
+After=network.target
+
+[Service]
+EnvironmentFile=/etc/rack-pi/llama-cpp.env
+ExecStart=/opt/rack-llama-cpp/current/llama-server \
+  --model ${LLAMA_MODEL_FILE} --alias ${LLAMA_MODEL_ALIAS} \
+  --host 127.0.0.1 --port 8083 \
+  --ctx-size 4096 --parallel 1 --threads 3 --threads-batch 3 \
+  --cache-ram 0
+Restart=on-failure
+RestartSec=5s
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+Nice=5
+OOMScoreAdjust=500
+
+[Install]
+WantedBy=multi-user.target

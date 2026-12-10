@@ -1,0 +1,53 @@
+{
+	admin off
+	auto_https disable_redirects
+	persist_config off
+	skip_install_trust
+	servers {
+		protocols h1 h2
+		strict_sni_host on
+	}
+}
+
+(pairdrop_tls_internal) {
+	tls internal
+}
+
+https://pairdrop.tommasofrancescon.it {
+	import {$PAIRDROP_TLS:pairdrop_tls_internal}
+	header -Server
+	log {
+		format filter {
+			wrap json
+			fields {
+				request>uri delete
+				request>headers delete
+				resp_headers delete
+				user_id delete
+			}
+		}
+	}
+	@outside_lan {
+		expression `{$PAIRDROP_LAN_ONLY:true}`
+		not remote_ip 192.168.178.0/24
+	}
+	@credential_supplied header Authorization *
+	route {
+		respond @outside_lan 403
+		log_append @credential_supplied <auth_header present
+		basic_auth bcrypt PairDrop {
+			import /run/secrets/pairdrop-users
+		}
+		reverse_proxy pairdrop:3000 {
+			header_up -Authorization
+			header_up -CF-Connecting-IP
+			header_up -Forwarded
+			header_up -X-Real-IP
+		}
+	}
+	handle_errors 401 {
+		header Content-Type "text/plain; charset=utf-8"
+		header Cache-Control no-store
+		respond "Accesso a PairDrop richiesto." 401
+	}
+}

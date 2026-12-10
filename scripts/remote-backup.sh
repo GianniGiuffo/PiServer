@@ -15,12 +15,14 @@ fi
 
 state_result=0
 photo_result=0
+nextcloud_result=0
 bash "${SCRIPT_DIR}/backup.sh" || state_result=$?
+bash "${SCRIPT_DIR}/backup-photos.sh" nextcloud || nextcloud_result=$?
 bash "${SCRIPT_DIR}/backup-photos.sh" || photo_result=$?
 
-if (( state_result != 0 || photo_result != 0 )); then
-  echo "Remote backup failed: state=${state_result}, photos=${photo_result}." >&2
+if (( state_result != 0 || nextcloud_result != 0 || photo_result != 0 )); then
+  echo "Remote backup failed: state=${state_result}, nextcloud=${nextcloud_result}, immich=${photo_result}." >&2
   exit 1
 fi
 
-echo "Mini-PC state and enabled photo backup completed."
+echo "Mini-PC state and enabled user data backups completed."

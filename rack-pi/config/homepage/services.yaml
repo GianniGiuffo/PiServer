@@ -110,6 +110,10 @@
         description: Monitoraggio del mini PC
         server: local
         container: rack-pi-uptime-kuma-1
+    - llama.cpp:
+        icon: mdi-robot-outline
+        href: https://{{HOMEPAGE_VAR_RACK_PI_FQDN}}:8458/
+        description: Chat e API dei modelli locali
     - Replica Pi-hole:
         icon: mdi-database-sync
         description: Sincronizzazione ogni 15 minuti

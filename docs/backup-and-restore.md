@@ -7,7 +7,7 @@ Raspberry usa invece il timer e il disco USB su `rack-pi`; la migrazione complet
 con `RESTIC_SKIP_RETENTION=true` il mini PC aggiunge snapshot a Rest Server
 append-only e retention/prune vengono eseguiti localmente dal Raspberry.
 
-## Cosa viene salvato
+## Backup di stato
 
 Ogni notte `scripts/backup.sh` crea uno snapshot Restic cifrato contenente:
 
@@ -17,6 +17,10 @@ Ogni notte `scripts/backup.sh` crea uno snapshot Restic cifrato contenente:
 - Pi-hole e Caddy;
 - database e impostazioni Uptime Kuma;
 - Penpot sul mini PC, con dump PostgreSQL, asset e oggetti dei progetti, `.env`, Compose, Caddyfile e route Tailscale. Per il ripristino vedere [Penpot](penpot.md#ripristino);
+- volume del relay AlterSend Personal se contiene `seed.hex`, più il relativo
+  `.env` se presente. Il seed conserva l'identità del relay. Dopo il
+  ripristino, rigenerare il codice con l'IPv4 corrente e riattivare cron e
+  Tailscale Serve. [Ripristino AlterSend](direct-access.md#backup-e-rollback)
 - database/configurazione Jellyfin, esclusi log, cache, metadata generati e
   transcodifiche;
 - database e configurazione Seerr;
@@ -58,7 +62,15 @@ repository diventa illeggibile, interrompe Restic e lascia allo script il
 riavvio dei servizi. I backup riusciti mantengono il timeout di trasferimento
 configurato; non vengono interrotti soltanto perché sono lunghi.
 
-## Cosa non viene salvato
+Stirling PDF viene fermato per rendere coerente il database locale in
+`stirling-pdf/configs` e riavviato dalla cleanup anche in caso di errore.
+ONLYOFFICE 9.3.1 usa PostgreSQL incorporato: il backup genera `onlyoffice.sql`
+con `pg_dump`, senza copiare la directory PostgreSQL live. Il segreto JWT e la
+password amministratore Stirling sono nella `.env`, le chiavi persistenti in
+`onlyoffice/data`, mentre il connettore è salvato con le app e il DB Nextcloud.
+Per il ripristino specifico vedere [documents.md](documents.md#ripristino).
+
+### Contenuti esclusi dal backup di stato
 
 - `/srv/media`, quindi file Nextcloud, foto/video Immich, media Jellyfin,
   musica e download;
@@ -68,17 +80,32 @@ configurato; non vengono interrotti soltanto perché sono lunghi.
 - checkout e release del sito.
 - cache, log, pacchetti OCR scaricabili e output documenti Stirling/ONLYOFFICE.
 
-Stirling PDF viene fermato per rendere coerente il database locale in
-`stirling-pdf/configs` e riavviato dalla cleanup anche in caso di errore.
-ONLYOFFICE 9.3.1 usa PostgreSQL incorporato: il backup genera `onlyoffice.sql`
-con `pg_dump`, senza copiare la directory PostgreSQL live. Il segreto JWT e la
-password amministratore Stirling sono nella `.env`, le chiavi persistenti in
-`onlyoffice/data`, mentre il connettore è salvato con le app e il DB Nextcloud.
-Per il ripristino specifico vedere [documents.md](documents.md#ripristino).
+## Backup dei dati di tutti gli utenti
 
-Restic protegge la configurazione del server, non il futuro disco dati da 4 TB.
-Se quei dati diventeranno importanti servirà un secondo supporto o repository
-con capacità adeguata.
+Il repository dei contenuti risiede sul disco dedicato del Raspberry in
+`/mnt/rack-backup/repositories/minipc/photos`. Il timer giornaliero
+`rack-backup.timer` avvia il job tra le 04:15 e le 05:15, nel fuso
+`Europe/Rome`.
+`scripts/remote-backup.sh` tenta nell'ordine lo stato del mini PC, Nextcloud
+e Immich. Se un passaggio fallisce, il job tenta comunque gli altri e riporta
+l'errore.
+
+| Tag | Sorgenti e contenuto |
+| --- | --- |
+| `nextcloud` | `/srv/media/nextcloud`, con i file di tutti gli utenti, il dump PostgreSQL, la configurazione, le app personalizzate e i temi presenti |
+| `photos` | `/srv/media/immich` per intero, con foto e video di tutti gli utenti, e il dump PostgreSQL |
+
+Nextcloud è in manutenzione con il cron sospeso per il dump e la copia dei
+propri file. Immich rimane disponibile durante la copia dei contenuti. Il suo
+dump precede la scansione, quindi un nuovo upload avvenuto durante la copia
+può essere abbinato al database nello snapshot successivo. Film, serie,
+musica e download richiedono un proprio backup se devono essere recuperabili.
+
+Ogni snapshot dei contenuti include il proprio dump sotto
+`/var/cache/raspberry-server/photos/database-dumps/`. Usare il dump nello
+stesso snapshot dei file durante un ripristino. Le istruzioni per attivare i
+due servizi su entrambi gli host sono in
+[rack-pi.md](rack-pi.md#7-backup-dei-dati-di-immich-e-nextcloud).
 
 ## Configurazione Restic
 
@@ -223,12 +250,13 @@ La retention standalone è di 7 snapshot giornalieri, 4 settimanali e 12 mensili
 snapshot con tag storico `raspberry-server` non vengono eliminati
 automaticamente dal nuovo tag `pi-server`.
 
-Con `rack-pi` le retention sono separate per tag e repository: stato mini PC e
-Raspberry 14 giorni, 2 mesi settimanali e 1 anno mensile; foto 7 giorni, 1 mese
-settimanale e 6 mesi mensile. Le finestre `--keep-within*` evitano che snapshot
-con timestamp ostili sostituiscano quelli validi durante la manutenzione di un
-repository alimentato da un client append-only. I tag storici non sono
-selezionati e restano conservati.
+Su `rack-pi` la conservazione dipende dal tag. Lo stato del mini PC e del
+Raspberry conserva 14 giorni, 2 mesi settimanali e 1 anno mensile. Immich
+(`photos`) conserva 7 giorni, 1 mese settimanale e 6 mesi mensili. Gli
+snapshot `nextcloud` e i tag storici restano conservati senza scadenza
+automatica. Ogni snapshot è un punto di ripristino datato e permette di
+recuperare le versioni dei file presenti a quella data. La conservazione
+degli snapshot Nextcloud può far crescere l'occupazione del repository.
 
 ## Restore test non distruttivo
 
@@ -248,6 +276,60 @@ echo "Test conservato in ${restore_dir}; ispezionarlo prima di eliminarlo."
 
 Non importare il JSON Vaultwarden sopra un vault già ripristinato: l'import non
 deduplica e creerebbe copie.
+
+### Verifica a campione dei contenuti sul Raspberry
+
+La verifica è separata dai timer di backup. Attendere la conclusione del
+job, controllare il suo esito e aprire il repository dei contenuti da
+`rack-pi`. Per il primo backup, verificare che esistano i nuovi snapshot
+di entrambi i tag.
+
+```bash
+sudo journalctl -u rack-backup.service --no-pager -n 100
+sudo jq '{status, photos_last_success, nextcloud_last_success, next_run}' \
+  /srv/rack-pi/data/monitoring/backup.json
+sudo -i
+set -euo pipefail
+source /etc/rack-pi/backup.env
+contents=(restic -r "${PHOTOS_REPOSITORY}" --password-file "${PHOTOS_PASSWORD_FILE}")
+"${contents[@]}" snapshots --tag "${PHOTOS_TAG:-photos}"
+"${contents[@]}" snapshots --tag "${NEXTCLOUD_TAG:-nextcloud}"
+```
+
+In quella shell sostituire `ID_IMMICH` e `ID_NEXTCLOUD` con gli ID appena
+verificati. Da ciascun elenco scegliere un file effettivo. Per Immich
+scegliere una foto e un video originali da `upload` o `library`. Per Nextcloud
+scegliere un file dalla directory `files` di un utente.
+
+```bash
+immich_snapshot=ID_IMMICH
+nextcloud_snapshot=ID_NEXTCLOUD
+"${contents[@]}" ls --recursive "${immich_snapshot}" /srv/media/immich
+"${contents[@]}" ls --recursive "${nextcloud_snapshot}" /srv/media/nextcloud
+```
+
+Sostituire i tre percorsi di esempio con quelli scelti e ripristinare in una
+directory di prova. Il comando estrae solo i file indicati. Verificare che i
+campioni si aprano e che i dump contengano SQL.
+
+```bash
+immich_photo='/srv/media/immich/upload/PERCORSO_FOTO'
+immich_video='/srv/media/immich/upload/PERCORSO_VIDEO'
+nextcloud_file='/srv/media/nextcloud/UTENTE/files/PERCORSO_FILE'
+restore_test=$(mktemp -d)
+dump_dir=/var/cache/raspberry-server/photos/database-dumps
+"${contents[@]}" dump "${immich_snapshot}" "${immich_photo}" \
+  > "${restore_test}/${immich_photo##*/}"
+"${contents[@]}" dump "${immich_snapshot}" "${immich_video}" \
+  > "${restore_test}/${immich_video##*/}"
+"${contents[@]}" dump "${nextcloud_snapshot}" "${nextcloud_file}" \
+  > "${restore_test}/nextcloud-${nextcloud_file##*/}"
+"${contents[@]}" dump "${immich_snapshot}" "${dump_dir}/immich.sql" \
+  > "${restore_test}/immich.sql"
+"${contents[@]}" dump "${nextcloud_snapshot}" "${dump_dir}/nextcloud.sql" \
+  > "${restore_test}/nextcloud.sql"
+wc -c "${restore_test}"/*
+```
 
 ## Disaster recovery completo
 
@@ -355,6 +437,12 @@ finali, non fanno parte di questo backup di configurazione.
 Usare dump e configurazioni appartenenti allo stesso snapshot. Eseguire questi
 comandi soltanto su database locali nuovi e vuoti.
 
+I percorsi degli esempi si riferiscono al backup di stato. Per recuperare i
+file di uno dei due servizi, importare invece il dump estratto insieme ai
+suoi dati dal repository dei contenuti. Il percorso dentro ciascuno
+snapshot è `/var/cache/raspberry-server/photos/database-dumps/immich.sql` o
+`/var/cache/raspberry-server/photos/database-dumps/nextcloud.sql`.
+
 Nextcloud:
 
 ```bash
@@ -401,9 +489,24 @@ test -f /srv/media/.piserver-media
 sudo bash scripts/check-media-mount.sh
 ```
 
-Se il disco da 4 TB è nuovo o vuoto, Nextcloud e Immich partiranno senza i
-vecchi file. Un database ripristinato che fa riferimento a file non più
-presenti non costituisce un recupero completo.
+Per popolare un disco dati nuovo, selezionare sul Raspberry gli ID come nella
+[verifica a campione](#verifica-a-campione-dei-contenuti-sul-raspberry).
+Usare una directory di staging su un volume con spazio sufficiente e
+separato dai dati in uso.
+
+```bash
+restore_root=/percorso/volume-di-ripristino
+"${contents[@]}" restore "${immich_snapshot}" --target "${restore_root}/immich"
+"${contents[@]}" restore "${nextcloud_snapshot}" --target "${restore_root}/nextcloud"
+```
+
+Le directory dati ripristinate si trovano sotto `srv/media/` nei rispettivi
+alberi di staging. Ripristinarle con proprietari e permessi, insieme a
+configurazione, app personalizzate e temi Nextcloud. Importare per ciascun
+servizio il dump estratto dallo stesso snapshot.
+La configurazione Nextcloud dello snapshot può avere la manutenzione attiva.
+Dopo aver ripristinato file e database, disattivarla con
+`occ maintenance:mode --off` e verificare l'accesso degli utenti.
 
 ## Verifica finale
 

@@ -34,6 +34,7 @@ latest_time() {
 
 minipc_last=
 photos_last=
+nextcloud_last=
 rack_last=
 disk_ready=false
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -45,6 +46,10 @@ if bash "${script_dir}/check-backup-disk.sh" >/dev/null 2>&1; then
     photos_last=$(latest_time "${PHOTOS_REPOSITORY}" \
       "${PHOTOS_PASSWORD_FILE}" "${PHOTOS_TAG:-photos}")
   fi
+  if [[ ${NEXTCLOUD_ENABLED:-false} == true ]]; then
+    nextcloud_last=$(latest_time "${PHOTOS_REPOSITORY}" \
+      "${PHOTOS_PASSWORD_FILE}" "${NEXTCLOUD_TAG:-nextcloud}")
+  fi
   rack_last=$(latest_time "${RACK_PI_REPOSITORY}" \
     "${RACK_PI_PASSWORD_FILE}" "${RACK_PI_TAG:-rack-pi-state}")
 fi
@@ -55,7 +60,9 @@ if [[ ${disk_ready} != true ]]; then
 elif [[ -z ${minipc_last} || -z ${rack_last} ]]; then
   status="Non ancora completo"
 elif [[ ${PHOTOS_ENABLED:-false} == true && -z ${photos_last} ]]; then
-  status="Foto mai salvate"
+  status="Backup Immich mancante"
+elif [[ ${NEXTCLOUD_ENABLED:-false} == true && -z ${nextcloud_last} ]]; then
+  status="Backup Nextcloud mancante"
 fi
 attempt_status=
 if [[ -r ${attempt_file} ]]; then
@@ -87,6 +94,17 @@ if [[ -n ${minipc_last} && -n ${rack_last} ]]; then
   fi
 fi
 
+if [[ ${NEXTCLOUD_ENABLED:-false} == true && -n ${overall_last} && -n ${nextcloud_last} ]]; then
+  nextcloud_epoch=$(date --date="${nextcloud_last}" +%s)
+  if (( nextcloud_epoch < overall_epoch )); then
+    overall_last=${nextcloud_last}
+  fi
+fi
+if [[ ( ${PHOTOS_ENABLED:-false} == true && -z ${photos_last} ) ||
+      ( ${NEXTCLOUD_ENABLED:-false} == true && -z ${nextcloud_last} ) ]]; then
+  overall_last=
+fi
+
 duration_seconds=
 if [[ ${attempt_status} == success ]]; then
   duration_seconds=$(jq -r '.duration_seconds // empty' "${attempt_file}" 2>/dev/null || true)
@@ -105,6 +123,7 @@ jq -n \
   --arg status "${status}" \
   --arg minipc "${minipc_last}" \
   --arg photos "${photos_last}" \
+  --arg nextcloud "${nextcloud_last}" \
   --arg rack "${rack_last}" \
   --arg last "${overall_last}" \
   --arg next "${next_run}" \
@@ -114,6 +133,7 @@ jq -n \
     last_success:(if $last=="" then null else $last end),
     minipc_last_success:(if $minipc=="" then null else $minipc end),
     photos_last_success:(if $photos=="" then null else $photos end),
+    nextcloud_last_success:(if $nextcloud=="" then null else $nextcloud end),
     rack_pi_last_success:(if $rack=="" then null else $rack end),
     next_run:(if $next=="" then null else $next end),
     duration_seconds:(if $duration=="" then null else ($duration | tonumber) end)

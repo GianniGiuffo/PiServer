@@ -209,6 +209,21 @@ sudo journalctl -u site-deploy.service -n 100 --no-pager
 
 Il timer controlla la repo ogni minuto ma costruisce solo un commit nuovo.
 
+### Conservazione dei log di sistema
+
+Sul mini PC l'installazione delle unità systemd configura `journald` per
+conservare i log per un massimo di 30 giorni e ruotare i file ogni giorno.
+Per applicare la stessa configurazione a un'installazione esistente,
+eseguire dalla root della repo.
+
+```bash
+sudo bash scripts/install-journald-retention.sh
+systemd-analyze cat-config systemd/journald.conf | grep -E '^Max(Retention|File)Sec='
+```
+
+Il Raspberry usa la propria configurazione con un massimo di 14 giorni e
+200 MiB. Questi limiti riguardano il journal di sistema.
+
 ## 11. Restic
 
 Configurare, eseguire e verificare Restic seguendo

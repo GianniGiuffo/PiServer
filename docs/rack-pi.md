@@ -21,13 +21,13 @@ I repository sul disco USB sono separati:
 /mnt/rack-backup/repositories
 ├── minipc
 │   ├── state       repository storico migrato
-│   └── photos      nuovo repository per le sole foto
+│   └── photos      contenuti Immich (tag photos) e Nextcloud (tag nextcloud)
 └── rack-pi
     └── state       configurazione e stato locale del Raspberry
 ```
 
-Il mini PC conserva la password del proprio storico e quella delle foto. Non
-riceve la password del repository `rack-pi/state`. L'account SSH `pibackup` ha
+Il mini PC conserva le chiavi Restic dei propri repository `state` e
+`photos`. La chiave di `rack-pi/state` resta sul Raspberry. L'account SSH `pibackup` ha
 una sola chiave forzata, valida esclusivamente dall'IP Tailscale di `rack-pi`, e
 può eseguire soltanto `scripts/remote-backup.sh` tramite una regola sudo esatta.
 
@@ -92,6 +92,23 @@ domain list, client e record/configurazioni DNS, ma non DHCP, upstream o
 listening mode. Il mini PC resta la sorgente di verità per Pi-hole.
 Sul Raspberry lo storico query Pi-hole è limitato a 30 giorni, i log Docker
 ruotano e journald è limitato a 200 MB per contenere le scritture sulla microSD.
+
+### llama.cpp
+
+Sul Raspberry installare il servizio e selezionare un modello Q4_K_M.
+
+```bash
+sudo bash /opt/raspberry-server/rack-pi/scripts/install-llama-cpp.sh granite-350m
+```
+
+Questo comando attiva `granite-4.0-350m-Q4_K_M` per i test rapidi. Per tornare
+a `LFM2.5-2.6B-Q4_K_M`, eseguire lo stesso comando con `lfm-2.6b`. I file GGUF
+restano sul Pi e il cambio di modello riavvia il servizio. Entrambi i modelli
+usano 4096 token di contesto e uno slot di generazione.
+
+Da un dispositivo della tailnet, aprire la scheda **llama.cpp**
+in Homepage o `https://RACK_PI_FQDN:8458/`. L’API compatibile OpenAI è su
+`https://RACK_PI_FQDN:8458/v1`.
 
 ### Protezione UPS Eaton
 
@@ -319,10 +336,15 @@ Sul mini PC installare `config/backup/remote-state-backup.env.example` come
   unità mantengano disabilitati i timer locali gestiti ora da `rack-pi`.
 
 Installare `config/backup/photos-backup.env.example` come
-`/etc/raspberry-server/photos-backup.env`, ma lasciare
-`PHOTO_BACKUP_ENABLED=false` finché il futuro storage dati non è realmente
-montato. Copiare sul mini PC la nuova password foto generata sul Raspberry in
-`/etc/restic/photos-password`.
+`/etc/raspberry-server/photos-backup.env` con permessi `0600`. Durante
+l'installazione lasciare `PHOTO_BACKUP_ENABLED=false` e
+`NEXTCLOUD_BACKUP_ENABLED=false` fino alla verifica di `/srv/media` e del
+repository di destinazione. La URL usa le credenziali HTTP di Rest Server del
+backup di stato e il percorso `/minipc/photos`. Il file
+`RESTIC_PASSWORD_FILE` sul mini PC deve contenere la chiave di cifratura di
+`PHOTOS_PASSWORD_FILE` sul Raspberry. Trasferire la chiave su un canale
+cifrato e conservarla in un file di root con permessi `0600`, ad esempio
+`/etc/restic/piserver-user-data-password`.
 
 Sul mini PC leggere la fingerprint host Ed25519 reale:
 
@@ -340,28 +362,38 @@ sudo systemctl start rack-backup.service
 sudo journalctl -u rack-backup.service -n 200 --no-pager
 ```
 
-## 7. Foto senza fermare Immich
+## 7. Backup dei dati di Immich e Nextcloud
 
-Quando il disco dati sarà disponibile, impostare il percorso reale in
-`PHOTO_SOURCE` (default `/srv/media/immich`), poi impostare
-`PHOTO_BACKUP_ENABLED=true` sul mini PC e `PHOTOS_ENABLED=true` in
-`/etc/rack-pi/backup.env` sul Raspberry. Lo script:
+Sul mini PC impostare `PHOTO_SOURCE` e `NEXTCLOUD_SOURCE` in
+`/etc/raspberry-server/photos-backup.env`. I percorsi di esempio sono
+`/srv/media/immich` e `/srv/media/nextcloud`. Abilitare
+`PHOTO_BACKUP_ENABLED=true` e `NEXTCLOUD_BACKUP_ENABLED=true` sul mini PC.
+In `/etc/rack-pi/backup.env` impostare `PHOTOS_ENABLED=true` e
+`NEXTCLOUD_ENABLED=true`. Il job:
 
 - richiede che `/srv/media` sia un mount reale con `.piserver-media`;
 - rifiuta sorgenti che risolvono fuori dal mount;
-- esegue prima il backup di stato e il dump PostgreSQL;
-- riavvia Immich prima della scansione delle foto;
-- salva le foto live, senza fermare Immich per la durata del trasferimento.
+- esegue nell'ordine il backup di stato del mini PC, Nextcloud, Immich e
+  infine lo stato del Raspberry;
+- salva i file di tutti gli utenti Nextcloud, inclusa l'intera directory dati,
+  con il dump PostgreSQL, la configurazione, le app personalizzate e i temi
+  presenti. La copia usa il tag `nextcloud`, con Nextcloud in manutenzione e
+  il cron sospeso;
+- acquisisce un dump PostgreSQL di Immich prima di copiare foto e video di
+  tutti gli utenti insieme al resto della directory dati nello snapshot con
+  tag `photos`. Immich resta disponibile durante questa copia.
 
-Non è uno snapshot atomico del filesystem: un upload iniziato durante la
-scansione può appartenere al backup successivo. Gli asset già presenti non
-vengono modificati e il backup giornaliero mantiene l'RPO ampiamente entro una
-settimana. Se il futuro filesystem offrirà snapshot LVM/Btrfs/ZFS, questa parte
-potrà essere resa point-in-time senza downtime.
+Per Immich, un upload iniziato durante la scansione può risultare abbinato al
+database nella copia successiva. Entrambi i backup partono ogni giorno, tra le
+04:15 e le 05:15. Il recupero automatico può accodare un nuovo tentativo quando
+uno snapshot abilitato manca o ha più di 26 ore.
 
-Il repository `photos` salva l'intera libreria personale Immich, inclusi gli
-eventuali brevi video personali necessari a una libreria/Live Photo coerente.
-Film, serie, musica e download restano in directory esterne e non sono inclusi.
+Il repository `photos` contiene gli snapshot di entrambi i servizi. Film,
+serie, musica e download restano in directory esterne ai due alberi salvati.
+Una prima copia può durare ore. Per confermare l'esito, verificare gli
+snapshot di entrambi i tag e provare a leggere i file dal repository.
+La prova di ripristino è separata dall'avvio automatico del backup.
+[Verifica a campione](backup-and-restore.md#verifica-a-campione-dei-contenuti-sul-raspberry)
 
 ## 8. Timer, retention e controlli
 
@@ -403,17 +435,21 @@ systemctl is-enabled \
 
 Ogni riga deve essere `enabled`.
 
-- backup giornaliero tra 04:15 e 05:15;
-- retry orario se stato/rack superano 26 ore o foto abilitate superano 8 giorni;
+- backup giornaliero tra le 04:15 e le 05:15, ora locale del Raspberry;
+- controllo orario e nuovo tentativo se manca uno snapshot abilitato o
+  l'ultimo risale a oltre 26 ore fa;
 - stato e disco aggiornati ogni 5 minuti per Homepage;
 - retention/check strutturale settimanale;
 - lettura del 10% di ogni repository ogni mese;
-- restore non distruttivo trimestrale.
+- prova trimestrale di ripristino non distruttiva per lo stato e, se
+  Immich è attivo, per il marker nel repository dei contenuti.
 
-La retention append-only usa finestre temporali, più sicure contro snapshot
-ostili: stato/rack 14 giorni, 2 mesi settimanali e 1 anno mensile; foto 7 giorni,
-1 mese settimanale e 6 mesi mensile. I tag storici `pi-server` e
-`raspberry-server` non vengono selezionati e non sono eliminati.
+Sul Raspberry la retention usa finestre temporali. Per lo stato del mini PC
+e del Raspberry conserva gli snapshot degli ultimi 14 giorni, più uno alla
+settimana entro 2 mesi e uno al mese entro un anno. Per il tag `photos` le
+finestre sono 7 giorni, 1 mese settimanale e 6 mesi mensili. Il tag
+`nextcloud` resta conservato senza scadenza automatica. Anche i tag storici
+`pi-server` e `raspberry-server` restano conservati.
 
 ## 9. Homepage e Uptime Kuma
 
@@ -421,6 +457,12 @@ Aprire `https://RACK_PI_FQDN/` e configurare Uptime Kuma su `:8448`. La riga
 superiore di Homepage replica il layout del mini PC: cinque card orizzontali
 **Server**, **NAS**, **Rete**, **Backup** e **UPS Eaton**, con le etichette sopra
 ai valori. La card UPS mostra batteria, alimentazione, autonomia e carico.
+
+La card **Backup** di `rack-pi` mostra l'esito complessivo del job, inclusi
+Immich e Nextcloud quando abilitati. Nella Homepage del mini PC la card
+**Raspberry** mostra l'età dell'ultimo backup se il job è riuscito, oppure
+lo stato dell'ultimo tentativo, per esempio **Fallito**. Se il mini PC non
+raggiunge l'API di `rack-pi`, indica **Non disponibile**.
 
 In Uptime Kuma riutilizzare il token e il chat ID del bot Telegram `StatusBot`.
 Salvare la notifica con nome `StatusBot · rack-pi`, abilitare il template

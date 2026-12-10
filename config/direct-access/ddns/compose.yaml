@@ -1,0 +1,28 @@
+name: piserver-cloudflare-ddns
+
+services:
+  cloudflare-ddns:
+    image: ghcr.io/favonia/cloudflare-ddns:1.18.0@sha256:345b41895a8846d74c62d30bd27e61101a754f8ab8da10c68115823883803afb
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      CLOUDFLARE_API_TOKEN_FILE: /run/secrets/cloudflare-api-token
+      IP4_DOMAINS: pairdrop.tommasofrancescon.it
+      IP6_PROVIDER: none
+      PROXIED: "false"
+      TTL: "300"
+      UPDATE_CRON: "@every 5m"
+      DELETE_ON_STOP: "false"
+    secrets:
+      - cloudflare-api-token
+    logging:
+      driver: local
+
+secrets:
+  cloudflare-api-token:
+    file: ./secrets/cloudflare-api-token

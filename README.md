@@ -11,9 +11,10 @@ Hardware di riferimento:
 - Intel i5-7500 con Intel HD 630 e `/dev/dri/renderD128`;
 - 16 GB di RAM;
 - SSD interno da 240 GB per sistema, configurazioni e database;
-- disco da circa 4 TB condiviso in LAN e montato in `/srv/media`.
+- WD Elements USB da 500 GB in ext4 sul mini PC, montato in `/srv/media`;
 - Raspberry Pi 4 da 4 GB con Raspberry Pi OS Lite 64 bit e microSD da 64 GB;
-- HDD USB ext4 da 500 GB sul Raspberry per i repository Restic.
+- HDD USB ext4 distinto da 500 GB sul Raspberry, montato in `/mnt/rack-backup`
+  per i repository Restic.
 
 Il Raspberry è un secondo host indipendente: offre Pi-hole secondario,
 Homepage e Uptime Kuma, coordina via SSH ristretto i backup del mini PC e serve
@@ -30,11 +31,14 @@ soltanto dopo la scelta dell'hardware.
 | Vaultwarden | Tailnet, porta 8469 | SSD locale + Restic |
 | Pi-hole DNS | LAN e Tailnet | SSD locale + Restic |
 | Homepage | Tailnet, porta 443 | configurazione in Git |
+| PairDrop | HTTPS su `pairdrop.tommasofrancescon.it`, autenticazione HTTP Basic, inoltro IPv4 `443/TCP` | trasferimenti WebRTC, certificato Caddy su volume Docker |
+| AlterSend Personal | App AlterSend e inoltro IPv4 `49737/UDP`, codice su Homepage via Tailnet | identità del relay su volume Docker e Restic |
 | Uptime Kuma | Tailnet, porta 8448 | SSD locale + Restic |
 | Nextcloud | Login Nextcloud su `cloud.tommasofrancescon.it` via tunnel, dopo l'attivazione; fallback Tailnet 8445 | DB/config su SSD, file su `/srv/media` |
 | Stirling PDF | solo Tailnet, porta 8463, login amministratore | config su SSD + Restic, OCR italiano/inglese |
 | ONLYOFFICE Docs | Tailnet 8464 + risorse browser dell'editor su `cloud…/office/` | config su SSD + Restic, connettore nel DB Nextcloud |
 | Penpot | Tailnet 8470 + sottodominio via Cloudflare Tunnel, account su invito | PostgreSQL e asset su SSD + Restic |
+| Actual Budget | solo Tailnet, porta 8471, password del server | bilanci e database su SSD |
 | Jellyfin | Tailnet, porta 8446 | config su SSD, media su `/srv/media` |
 | Kapowarr | solo Tailnet, porta 8466 | DB su SSD, fumetti in `/srv/media/Comics`, libreria Jellyfin **Fumetti** |
 | Komga | solo Tailnet, porta 8467 | lettura pagina per pagina di `/srv/media/Comics`; account e progressi su SSD |
@@ -61,8 +65,9 @@ Tailscale è installato sull'host, non in Docker. Cloudflare espone il sito,
 Nextcloud con il suo login e le condivisioni native dopo
 [l'attivazione](docs/public-sharing.md), e `/share/*` di Navidrome.
 Il sottodominio Penpot usa l'autenticazione di Penpot, con inviti
-e verifica email via Brevo. Editor, webhook e chat n8n restano nella Tailnet. Nessuna porta del
-router deve essere inoltrata.
+e verifica email via Brevo. Editor, webhook e chat n8n restano nella Tailnet.
+Gli inoltri IPv4 del FRITZ!Box verso il mini PC sono `443/TCP` per PairDrop
+e `49737/UDP` per AlterSend.
 
 ## Tre stack indipendenti
 
@@ -144,18 +149,19 @@ Installazione e limiti in [docs/renovate.md](docs/renovate.md).
 
 ## Backup
 
-Restic salva `.env`, configurazioni, database SQLite coerenti e dump PostgreSQL.
-Non salva foto, video, file Nextcloud, media Jellyfin, musica, download, cache
-o thumbnail. Il disco media richiede quindi una politica di
-backup separata se in futuro quei file dovranno essere recuperabili dopo la
-sua rottura.
+Il Raspberry avvia il backup Restic ogni giorno tra le **04:15 e le 05:15**,
+ora locale. Il mini PC salva configurazioni e database nel repository di stato
+e aggiunge due snapshot nel repository dei contenuti sul disco dedicato.
 
-La procedura completa e i comandi di restore sono in
-[docs/backup-and-restore.md](docs/backup-and-restore.md).
+| Tag | Contenuto |
+| --- | --- |
+| `nextcloud` | Tutti i file di tutti gli utenti, dump PostgreSQL, configurazione, app personalizzate e temi presenti |
+| `photos` | Directory dati completa di Immich, con foto e video di tutti gli utenti e dump PostgreSQL |
 
-Con `rack-pi`, il timer giornaliero risiede sul Raspberry, il mini PC può solo
-aggiungere snapshot al proprio repository remoto e le foto hanno repository e
-retention separati. Lo storico esistente viene migrato senza reinizializzarlo.
+Il job dei contenuti di Nextcloud e Immich esclude le directory di Jellyfin,
+musica e download. Gli snapshot Nextcloud restano conservati senza una
+scadenza automatica. Consultare la [configurazione di rack-pi](docs/rack-pi.md#7-backup-dei-dati-di-immich-e-nextcloud)
+e la [guida al backup e ripristino](docs/backup-and-restore.md).
 
 ## Documentazione
 
@@ -167,7 +173,9 @@ retention separati. Lo storico esistente viene migrato senza reinizializzarlo.
 - [Raspberry rack-pi, DNS secondario e backup remoto](docs/rack-pi.md)
 - [Renovate, PR degli aggiornamenti e notifiche Telegram](docs/renovate.md)
 - [Penpot sul mini PC, collaborazione esterna e ripristino](docs/penpot.md)
+- [Actual Budget sul mini PC](docs/actual-budget.md)
 - [Accesso remoto e sicurezza](docs/security.md)
+- [PairDrop e AlterSend sul mini PC](docs/direct-access.md)
 - [Configurazione iniziale dei servizi](docs/service-setup.md)
 - [Cockpit Files e gestione amministrativa del mini PC](docs/cockpit-files.md)
 - [PDF, OCR e ONLYOFFICE integrato in Nextcloud](docs/documents.md)

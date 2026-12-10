@@ -38,6 +38,7 @@ for unit in \
 done
 
 systemctl daemon-reload
+bash "${SCRIPT_DIR}/install-journald-retention.sh"
 
 BACKUP_TIMER_MANAGED_EXTERNALLY=false
 if [[ -r /etc/raspberry-server/backup.env ]] &&

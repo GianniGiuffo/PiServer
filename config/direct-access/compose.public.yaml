@@ -1,0 +1,9 @@
+services:
+  caddy-lan:
+    cpus: 1.0
+    environment:
+      PAIRDROP_LAN_ONLY: "false"
+
+secrets:
+  pairdrop-users:
+    file: ./secrets/pairdrop-public-users

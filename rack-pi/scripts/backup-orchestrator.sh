@@ -76,7 +76,7 @@ fi
 finished=$(date --iso-8601=seconds)
 duration=$(( $(date +%s) - started_epoch ))
 result=success
-message="Backup mini-PC, foto abilitate e rack-pi completato"
+message="Backup mini-PC, dati utente abilitati e rack-pi completato"
 exit_status=0
 if (( remote_result != 0 || local_result != 0 )); then
   result=failure

@@ -6,8 +6,9 @@ Il percorso HTTPS pubblico è:
 Browser (HTTPS) -> Cloudflare -> encrypted outbound tunnel -> cloudflared -> Caddy -> sito
 ```
 
-Funziona con CGNAT perché il mini PC apre una connessione uscente verso
-Cloudflare. Non inoltrare porte nel router.
+Il tunnel funziona anche con CGNAT perché il mini PC apre una connessione
+uscente verso Cloudflare. Gli inoltri PairDrop e AlterSend appartengono alla
+configurazione di accesso diretto. [PairDrop e AlterSend](direct-access.md)
 
 ## 1. Portare il DNS del dominio su Cloudflare
 

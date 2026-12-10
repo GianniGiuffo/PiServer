@@ -21,7 +21,7 @@ bash "${SCRIPT_DIR}/check-backup-disk.sh"
 
 compose=(docker compose --project-directory "${RACK_DIR}" -f "${RACK_DIR}/compose.yaml")
 configs=("${MINIPC_STATE_REPOSITORY:?MINIPC_STATE_REPOSITORY is required}/config")
-if [[ ${PHOTOS_ENABLED:-false} == true ]]; then
+if [[ ${PHOTOS_ENABLED:-false} == true || ${NEXTCLOUD_ENABLED:-false} == true ]]; then
   configs+=("${PHOTOS_REPOSITORY:?PHOTOS_REPOSITORY is required}/config")
 fi
 rest_server_ip=$(grep -m1 '^RACK_PI_TAILSCALE_IP=' "${RACK_DIR}/.env" | cut -d= -f2- | tr -d '\r')

@@ -10,8 +10,12 @@ dell'indagine sui log, i nuovi access log Caddy e la restrizione NFS a Tailscale
 | --- | --- | --- |
 | Sito | Cloudflare Tunnel → Caddy | sì |
 | Vaultwarden | Tailscale Serve `8469` → loopback `8080` | no |
+| Actual Budget | Tailscale Serve `8471` → `127.0.0.1:5006`, password del server | no |
 | webhook e chat n8n | Tailscale Serve `8449` | no |
 | Homepage | Tailscale Serve `443` | no |
+| PairDrop | FRITZ!Box `443/TCP` → `192.168.178.79:443` → Caddy, HTTPS e autenticazione HTTP Basic | sì |
+| Relay AlterSend Personal | FRITZ!Box `49737/UDP` → `192.168.178.79:49737` | sì, solo il relay UDP |
+| Codice AlterSend | Tailscale Serve HTTPS `443`, percorso `/altersend-code` → `127.0.0.1:18087` | no |
 | area privata sito | Tailscale Serve `8443` | no |
 | Pi-hole dashboard | Tailscale Serve `8444` | no |
 | Nextcloud | Tailscale Serve `8445`; Cloudflare Tunnel → Caddy | sì, dopo l’attivazione; login nativo |
@@ -46,10 +50,14 @@ dell'indagine sui log, i nuovi access log Caddy e la restrizione NFS a Tailscale
 | PostgreSQL, Redis/Valkey | reti Docker interne | no |
 | proxy Nextcloud sola lettura | rete Docker `ai-connectors` | no |
 
-Non creare inoltri sul router per 22, 53, 80, 443, 2283, 3000, 3001, 5432,
+Gli inoltri IPv4 pubblici sul FRITZ!Box verso il mini PC sono limitati a
+`443/TCP` per PairDrop e `49737/UDP` per AlterSend.
+[Configurazione e rollback](direct-access.md)
+
+Non creare inoltri sul router per 22, 53, 80, 2283, 3000, 3001, 5432,
 4533, 5030, 5031, 50300, 5055, 5678, 6379, 6767, 6881, 7878, 8000, 8084,
-8086, 8096, 8455, 8686, 8989, 9696,
-11434, 2222 o per le porte Sunshine 47984-48010.
+8086, 8096, 8455, 8686, 8989, 9696, 11434, 18087, 18443, 2222
+o per le porte Sunshine 47984-48010.
 
 ## Cockpit Files
 

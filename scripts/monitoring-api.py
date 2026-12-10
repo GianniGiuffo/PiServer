@@ -419,6 +419,8 @@ class Metrics:
     @staticmethod
     def _local_raspberry() -> dict[str, object]:
         backup = Metrics.backup()
+        backup_status = backup.get("status")
+        last_backup_age = _relative_age(backup.get("last_success"))
         ups = Metrics.ups()
         services_ok = False
         if DOCKER_API_URL and EXPECTED_COMPOSE_PROJECT and EXPECTED_SERVICES:
@@ -446,7 +448,12 @@ class Metrics:
             "status": "Online",
             "services": "Online" if services_ok else "Offline",
             "last_backup": backup.get("last_success"),
-            "last_backup_age": _relative_age(backup.get("last_success")),
+            "last_backup_age": last_backup_age,
+            "backup_summary": (
+                last_backup_age
+                if backup_status == "Riuscito"
+                else backup_status or "Non disponibile"
+            ),
             "ups_charge_percent": ups.get("charge_percent"),
         }
 
@@ -465,6 +472,7 @@ class Metrics:
                     ),
                     "last_backup": payload.get("last_backup"),
                     "last_backup_age": _relative_age(payload.get("last_backup")),
+                    "backup_summary": payload.get("backup_summary") or "Non disponibile",
                     "ups_charge_percent": payload.get("ups_charge_percent"),
                 }
         except (HTTPError, URLError, TimeoutError, OSError, ValueError):
@@ -474,6 +482,7 @@ class Metrics:
             "services": "Offline",
             "last_backup": Metrics._last_raspberry_backup,
             "last_backup_age": _relative_age(Metrics._last_raspberry_backup),
+            "backup_summary": "Non disponibile",
             "ups_charge_percent": None,
         }
 

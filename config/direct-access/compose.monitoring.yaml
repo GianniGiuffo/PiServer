@@ -1,0 +1,27 @@
+services:
+  transfer-health:
+    image: ghcr.io/altersend/relay@sha256:2bfb7424def7341ae615d2ec18dbb87b0f2134b486dabeb69d404f918f3484d2
+    entrypoint: [node, /app/transfer-health.cjs]
+    command: []
+    restart: unless-stopped
+    user: "65534:65534"
+    read_only: true
+    mem_limit: 96m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      ALTERSEND_RELAY_IPV4: 192.168.178.79
+    volumes:
+      - ./transfer-health.cjs:/app/transfer-health.cjs:ro
+    networks:
+      - default
+      - monitoring
+    logging:
+      driver: local
+
+networks:
+  monitoring:
+    external: true
+    name: raspberry-server_monitoring

@@ -1,0 +1,48 @@
+name: piserver-altersend
+
+services:
+  relay:
+    image: ghcr.io/altersend/relay@sha256:2bfb7424def7341ae615d2ec18dbb87b0f2134b486dabeb69d404f918f3484d2
+    network_mode: host
+    restart: unless-stopped
+    mem_limit: 512m
+    read_only: true
+    cap_drop:
+      - ALL
+    environment:
+      RELAY_HOST: ${RELAY_HOST:?Set RELAY_HOST to the verified public IPv4}
+      RELAY_IFACE: ${RELAY_IFACE:-eth0}
+    volumes:
+      - relay-data:/etc/altersend-relay
+    logging:
+      driver: local
+    security_opt:
+      - no-new-privileges:true
+
+  relay-code:
+    image: ghcr.io/altersend/relay@sha256:2bfb7424def7341ae615d2ec18dbb87b0f2134b486dabeb69d404f918f3484d2
+    entrypoint: [node, /app/relay-code.cjs]
+    command: []
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    mem_limit: 64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - 127.0.0.1:18087:8080/tcp
+    volumes:
+      - ./relay-code.cjs:/app/relay-code.cjs:ro
+      - type: bind
+        source: ./.runtime/code
+        target: /run/altersend-code
+        read_only: true
+        bind:
+          create_host_path: false
+    logging:
+      driver: local
+
+volumes:
+  relay-data:

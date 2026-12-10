@@ -438,6 +438,14 @@ BACKUP_PATHS=(
   "${STAGING_DIR}"
   "/etc/raspberry-server"
 )
+# The self-hosted relay's seed is needed to preserve its pairing identity.
+if altersend_relay_data=$(docker volume inspect --format '{{.Mountpoint}}' piserver-altersend_relay-data 2>/dev/null) &&
+  [[ ${altersend_relay_data} == /* && -s ${altersend_relay_data}/seed.hex ]]; then
+  BACKUP_PATHS+=("${altersend_relay_data}")
+  if [[ -f ${REPO_DIR}/config/direct-access/altersend/.env ]]; then
+    BACKUP_PATHS+=("${REPO_DIR}/config/direct-access/altersend/.env")
+  fi
+fi
 if [[ ${PENPOT_STAGED} == true ]]; then
   BACKUP_PATHS+=(
     "${REPO_DIR}/compose.yaml"

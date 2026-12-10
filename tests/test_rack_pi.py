@@ -77,10 +77,11 @@ class RackPiArchitectureTests(unittest.TestCase):
 
     def test_photo_copy_does_not_stop_immich(self) -> None:
         photos = self.read("scripts/backup-photos.sh")
-        self.assertNotIn("docker compose", photos)
         self.assertNotIn("stop immich", photos.lower())
+        self.assertNotIn('stop "${service}"', photos)
         self.assertIn("--one-file-system", photos)
         self.assertIn("PHOTO_MEDIA_MARKER", photos)
+        self.assertLess(photos.index("pg_dump"), photos.index("restic backup --tag"))
 
     def test_backup_schedule_and_retention_are_scoped(self) -> None:
         timer = self.read("rack-pi/systemd/rack-backup.timer")

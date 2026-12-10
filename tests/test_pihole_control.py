@@ -134,7 +134,7 @@ class HomepageArchitectureTests(unittest.TestCase):
         self.assertNotIn("Homepage rack-pi", self.read("config/homepage/bookmarks.yaml"))
         self.assertIn("url: http://monitoring-api:8080/raspberry", homepage)
         self.assertIn("field: services", homepage)
-        self.assertIn("field: last_backup", homepage)
+        self.assertIn("field: backup_summary", homepage)
         self.assertIn("field: ups_charge_percent", homepage)
         self.assertIn("target: _blank", settings)
 
@@ -168,6 +168,7 @@ class RaspberryStatusTests(unittest.TestCase):
                     "services": "Offline",
                     "last_backup": None,
                     "last_backup_age": "Non disponibile",
+                    "backup_summary": "Non disponibile",
                     "ups_charge_percent": None,
                 },
             )
@@ -184,6 +185,17 @@ class RaspberryStatusTests(unittest.TestCase):
             result = self.module.Metrics.raspberry()
         self.assertEqual(result["ups_charge_percent"], 90)
         self.assertEqual(result["status"], "Online")
+
+    def test_backup_failure_is_forwarded_despite_an_earlier_success(self) -> None:
+        backup = {"status": "Fallito", "last_success": "2026-09-14T04:15:00+02:00"}
+        with patch.object(self.module.Metrics, "backup", return_value=backup):
+            rack_response = self.module.Metrics._local_raspberry()
+        with patch.object(
+            self.module, "RACK_PI_STATUS_URL", "https://rack:8456"
+        ), patch.object(self.module, "_get_json", return_value=rack_response):
+            minipc_response = self.module.Metrics.raspberry()
+        self.assertEqual(minipc_response["backup_summary"], "Fallito")
+        self.assertEqual(minipc_response["last_backup"], backup["last_success"])
 
     def test_all_expected_running_services_are_online(self) -> None:
         expected = ("pihole", "homepage")
@@ -202,7 +214,7 @@ class RaspberryStatusTests(unittest.TestCase):
         ), patch.object(self.module, "_get_json", return_value=containers), patch.object(
             self.module.Metrics,
             "backup",
-            return_value={"last_success": "2026-09-14T04:15:00+02:00"},
+            return_value={"status": "Riuscito", "last_success": "2026-09-14T04:15:00+02:00"},
         ), patch.object(
             self.module.Metrics,
             "ups",
@@ -215,6 +227,9 @@ class RaspberryStatusTests(unittest.TestCase):
                     "services": "Online",
                     "last_backup": "2026-09-14T04:15:00+02:00",
                     "last_backup_age": self.module._relative_age(
+                        "2026-09-14T04:15:00+02:00"
+                    ),
+                    "backup_summary": self.module._relative_age(
                         "2026-09-14T04:15:00+02:00"
                     ),
                     "ups_charge_percent": 90,

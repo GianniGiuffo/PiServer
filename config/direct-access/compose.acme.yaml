@@ -1,0 +1,25 @@
+services:
+  caddy-lan:
+    image: piserver-caddy-cloudflare:2.11.9-0.2.4
+    build:
+      context: ./caddy
+    environment:
+      PAIRDROP_TLS: /etc/caddy/tls-cloudflare.caddy
+    volumes:
+      - ./caddy/tls-cloudflare.caddy:/etc/caddy/tls-cloudflare.caddy:ro
+    secrets:
+      - cloudflare-api-token
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        CLOUDFLARE_API_TOKEN="$$(cat /run/secrets/cloudflare-api-token)"
+        test -n "$$CLOUDFLARE_API_TOKEN"
+        export CLOUDFLARE_API_TOKEN
+        exec "$$@"
+      - caddy-with-cloudflare
+    command: [caddy, run, --config, /etc/caddy/Caddyfile, --adapter, caddyfile]
+
+secrets:
+  cloudflare-api-token:
+    file: ./ddns/secrets/cloudflare-api-token

@@ -64,8 +64,8 @@
               label: Stato
             - field: services
               label: Servizi
-            - field: last_backup_age
-              label: Ultimo backup
+            - field: backup_summary
+              label: Backup
             - field: ups_charge_percent
               label: UPS
               format: percent
@@ -108,6 +108,20 @@
         description: File personali
         server: local
         container: raspberry-server-nextcloud-1
+    - PairDrop:
+        icon: pairdrop.png
+        href: https://pairdrop.tommasofrancescon.it/
+        siteMonitor: http://transfer-health:8080/pairdrop/health
+        description: Trasferimento file dal browser
+        server: local
+        container: piserver-direct-access-pairdrop-1
+    - AlterSend:
+        icon: mdi-send
+        href: https://{{HOMEPAGE_VAR_TAILSCALE_FQDN}}/altersend-code
+        siteMonitor: http://transfer-health:8080/altersend/health
+        description: Trasferimento di file grandi e codice relay
+        server: local
+        container: piserver-altersend-relay-1
     - Stirling PDF:
         icon: mdi-file-pdf-box
         href: https://{{HOMEPAGE_VAR_TAILSCALE_FQDN}}:8463/
@@ -288,3 +302,12 @@
         description: Stato dei servizi
         server: local
         container: raspberry-server-uptime-kuma-1
+
+- Finanze:
+    - Actual Budget:
+        icon: mdi-wallet
+        href: https://{{HOMEPAGE_VAR_TAILSCALE_FQDN}}:8471/
+        siteMonitor: http://actual-budget:5006/health
+        description: Bilancio personale
+        server: local
+        container: raspberry-server-actual-budget-1

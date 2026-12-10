@@ -33,3 +33,6 @@ layout:
   Automazione e controllo:
     style: row
     columns: 4
+  Finanze:
+    style: row
+    columns: 4

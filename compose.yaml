@@ -92,6 +92,25 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  actual-budget:
+    image: ${ACTUAL_BUDGET_IMAGE:?Set ACTUAL_BUDGET_IMAGE in .env}
+    restart: unless-stopped
+    mem_limit: 512m
+    volumes:
+      - ${DATA_DIR:?Set DATA_DIR in .env}/actual-budget:/data
+    ports:
+      - "127.0.0.1:5006:5006/tcp"
+    networks:
+      - actual-budget-access
+    healthcheck:
+      test: ["CMD", "node", "scripts/health-check.js"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+
   # Homepage never receives the Docker socket directly. The proxy below only
   # permits selected read-only API endpoints and rejects every POST request.
   docker-socket-proxy:
@@ -181,6 +200,7 @@ services:
       - monitoring
       - web
       - nextcloud-access
+      - actual-budget-access
     security_opt:
       - no-new-privileges:true
 
@@ -407,6 +427,7 @@ services:
 
 networks:
   web:
+  actual-budget-access:
   tunnel-ingress:
     ipam:
       config:

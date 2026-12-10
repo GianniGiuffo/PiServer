@@ -34,10 +34,14 @@ is_older_than() {
 minipc=$(jq -r '.minipc_last_success // empty' "${status_file}")
 rack=$(jq -r '.rack_pi_last_success // empty' "${status_file}")
 photos=$(jq -r '.photos_last_success // empty' "${status_file}")
+nextcloud=$(jq -r '.nextcloud_last_success // empty' "${status_file}")
 due=false
 is_older_than "${minipc}" 26 && due=true
 is_older_than "${rack}" 26 && due=true
-if [[ ${PHOTOS_ENABLED:-false} == true ]] && is_older_than "${photos}" 192; then
+if [[ ${PHOTOS_ENABLED:-false} == true ]] && is_older_than "${photos}" 26; then
+  due=true
+fi
+if [[ ${NEXTCLOUD_ENABLED:-false} == true ]] && is_older_than "${nextcloud}" 26; then
   due=true
 fi
 

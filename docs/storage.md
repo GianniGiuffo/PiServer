@@ -41,7 +41,8 @@ configurazioni e database:
 └── staging
 ```
 
-Il disco da 4 TB condiviso in LAN viene montato così:
+Il mini PC usa attualmente un WD Elements USB da 500 GB in ext4. Sia il disco
+USB sia un futuro storage di rete usano la struttura sotto `/srv/media`.
 
 ```text
 /srv/media
@@ -72,9 +73,14 @@ copie aggiuntive. I download incompleti non vengono mai indicizzati da Jellyfin.
 
 ## Disco USB temporaneo
 
-Per i test è possibile usare un disco USB locale formattato ext4 e montato
-sempre in `/srv/media`. Non usare NTFS o exFAT: non offrono il modello di
-permessi Linux atteso dai container.
+Il filesystem ext4 preserva i permessi Linux attesi dai container. Il disco
+USB del Raspberry in `/mnt/rack-backup` è fisicamente distinto e ospita i
+repository Restic. Il backup dei dati di Immich e Nextcloud parte ogni notte
+dal Raspberry.
+
+Il 2 dicembre 2026 il test SMART breve del WD Elements si è concluso senza
+errori. I settori pendenti, riallocati e non correggibili erano a zero. Il test
+esteso è rinviato fino alla verifica della prima copia sul Raspberry.
 
 Prima di formattare identificare il disco tramite modello, seriale e percorso
 stabile `/dev/disk/by-id`. Non usare ciecamente nomi come `/dev/sda`: possono
@@ -236,6 +242,12 @@ La stessa procedura vale prima di scollegare il disco USB.
 
 ## Sostituire il disco temporaneo
 
+Prima di spostare o riutilizzare il disco del mini PC, verificare che entrambi
+i tag `photos` e `nextcloud` abbiano uno snapshot riuscito e provare a
+recuperare file dai due snapshot. Conservare il disco sorgente durante il
+collaudo della migrazione.
+[Verifica del backup dei contenuti](backup-and-restore.md#verifica-a-campione-dei-contenuti-sul-raspberry)
+
 Prima di sostituire il disco:
 
 ```bash
@@ -244,12 +256,9 @@ sudo umount /srv/media
 findmnt /srv/media
 ```
 
-Se i dati di test devono essere conservati, copiarli sul disco definitivo prima
-di cambiare la riga `/etc/fstab`; database e configurazioni sull'SSD devono
-rimanere associati alla stessa libreria. Se invece i test devono essere
-eliminati, non avviare i servizi con un disco vuoto mantenendo i vecchi
-database: seguire una procedura di reset controllata per Nextcloud, Immich e
-Jellyfin.
+Copiare i dati sul disco definitivo prima di cambiare la riga in
+`/etc/fstab`. I database e le configurazioni sull'SSD devono rimanere
+associati alla stessa libreria.
 
 Dopo avere montato il nuovo storage nello stesso percorso `/srv/media`,
 ricreare o copiare le directory, compreso l'albero `music`, e il marker, eseguire
