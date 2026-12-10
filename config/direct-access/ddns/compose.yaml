@@ -12,7 +12,7 @@ services:
       - no-new-privileges:true
     environment:
       CLOUDFLARE_API_TOKEN_FILE: /run/secrets/cloudflare-api-token
-      IP4_DOMAINS: pairdrop.tommasofrancescon.it
+      IP4_DOMAINS: pairdrop.tommasofrancescon.it,jellyfin.tommasofrancescon.it
       IP6_PROVIDER: none
       PROXIED: "false"
       TTL: "300"

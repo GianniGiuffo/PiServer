@@ -3,11 +3,23 @@
 	auto_https disable_redirects
 	persist_config off
 	skip_install_trust
+	log {
+		format filter {
+			wrap json
+			fields {
+				request>uri delete
+				request>headers delete
+				resp_headers delete
+			}
+		}
+	}
 	servers {
 		protocols h1 h2
 		strict_sni_host on
 	}
 }
+
+import /etc/caddy/extra/*.caddy
 
 (pairdrop_tls_internal) {
 	tls internal

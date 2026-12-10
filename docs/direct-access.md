@@ -1,4 +1,4 @@
-# PairDrop e AlterSend sul mini PC
+# PairDrop, Jellyfin e AlterSend sul mini PC
 
 ## Configurazione in uso
 
@@ -10,6 +10,7 @@ osservato da Internet ha dato lo stesso risultato prima della pubblicazione.
 | Servizio | Accesso | Destinazione |
 | --- | --- | --- |
 | PairDrop | [pairdrop.tommasofrancescon.it](https://pairdrop.tommasofrancescon.it/), HTTPS con credenziali | FRITZ!Box `443/TCP` → `192.168.178.79:443` → Caddy → PairDrop |
+| Jellyfin | [jellyfin.tommasofrancescon.it](https://jellyfin.tommasofrancescon.it/), HTTPS con login Jellyfin | Stessa `443/TCP` → Caddy → Jellyfin sulla rete Docker `piserver-jellyfin-ingress` |
 | Relay AlterSend Personal | App AlterSend e codice con l'IPv4 pubblico numerico | FRITZ!Box `49737/UDP` → `192.168.178.79:49737` → relay |
 | Homepage e codice AlterSend | Tailnet HTTPS `443`, sezione **File e documenti** | Tailscale Serve → Homepage su `127.0.0.1:3000` e pagina `/altersend-code` su `127.0.0.1:18087` |
 | PairDrop di prova | HTTPS locale con CA di prova | `127.0.0.1:18443/TCP` sul mini PC |
@@ -19,9 +20,8 @@ all'indirizzo LAN di Caddy. Tailscale Serve usa la stessa porta
 sull'indirizzo Tailscale del mini PC.
 
 I servizi preesistenti seguono i percorsi descritti nella
-[matrice di esposizione](security.md#matrice-di-esposizione). L'eventuale
-migrazione di Jellyfin e Nextcloud all'ingresso diretto è fuori da questa
-configurazione. Per Nextcloud e ONLYOFFICE vale la
+[matrice di esposizione](security.md#matrice-di-esposizione). Per Nextcloud e
+ONLYOFFICE vale la
 [procedura del tunnel](public-sharing.md).
 
 ## FRITZ!Box e verifica WAN
@@ -40,9 +40,9 @@ configurazione. Per Nextcloud e ONLYOFFICE vale la
 
 ## DNS e DDNS Cloudflare
 
-Il progetto `config/direct-access/ddns/` usa Favonia per aggiornare il solo
-record `A` di `pairdrop.tommasofrancescon.it` ogni cinque minuti. Il record è
-**DNS only** (nuvola grigia) con TTL di 300 secondi. Il record di prova per
+Il progetto `config/direct-access/ddns/` usa Favonia per aggiornare i record
+`A` di PairDrop e Jellyfin ogni cinque minuti. Entrambi sono **DNS only**
+(nuvola grigia) con TTL di 300 secondi e usano solo IPv4. Il record di prova per
 AlterSend è stato rimosso dalla zona Cloudflare e dalla configurazione DDNS.
 Il relay usa l'IPv4 pubblicato nel suo codice di abbinamento.
 
@@ -70,10 +70,11 @@ install -d -m 700 secrets
 docker compose run --rm -e UPDATE_CRON=@once cloudflare-ddns && docker compose up -d
 docker compose logs --tail=30 cloudflare-ddns
 nslookup -type=A pairdrop.tommasofrancescon.it 1.1.1.1
+nslookup -type=A jellyfin.tommasofrancescon.it 1.1.1.1
 ```
 
 Confrontare il risultato DNS con l'indirizzo WAN. All'arresto del DDNS,
-`DELETE_ON_STOP=false` conserva il record PairDrop.
+`DELETE_ON_STOP=false` conserva i record esistenti.
 
 ## PairDrop su HTTPS
 
@@ -94,18 +95,20 @@ se era presente l'intestazione di autenticazione. La rotazione delle credenziali
 
 Prima di un ripristino, procurarsi il file delle utenze e il token Cloudflare
 da una copia protetta. Sul mini PC, avviare lo stack di produzione conservando
-i volumi esistenti. Per la sonda serve la rete Docker di Homepage, creata
-dallo stack core nella radice del repository.
+i volumi esistenti. Lo stack media crea la rete di Jellyfin. Lo stack core
+crea la rete Docker di Homepage usata dalla sonda.
 
 ```bash
 cd /opt/raspberry-server/config/direct-access
-pairdrop_compose=(docker compose -f compose.yaml -f compose.lan.yaml -f compose.acme.yaml -f compose.public.yaml)
-"${pairdrop_compose[@]}" config --quiet
-"${pairdrop_compose[@]}" build caddy-lan
-"${pairdrop_compose[@]}" run --rm --no-deps caddy-lan \
+direct_compose=(docker compose -f compose.yaml -f compose.lan.yaml -f compose.acme.yaml -f compose.public.yaml -f compose.jellyfin.yaml)
+"${direct_compose[@]}" config --quiet
+"${direct_compose[@]}" build caddy-lan
+# La validazione usa un overlay senza l'IP statico del Caddy di produzione.
+docker compose -f compose.yaml -f compose.lan.yaml -f compose.acme.yaml -f compose.public.yaml run --rm --no-deps \
+  -v "$PWD/caddy/jellyfin.caddy:/etc/caddy/extra/jellyfin.caddy:ro" caddy-lan \
   caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-"${pairdrop_compose[@]}" up -d pairdrop caddy-lan
-"${pairdrop_compose[@]}" -f compose.monitoring.yaml up -d --no-deps transfer-health
+"${direct_compose[@]}" up -d pairdrop caddy-lan
+"${direct_compose[@]}" -f compose.monitoring.yaml up -d --no-deps transfer-health
 ```
 
 Da un client LAN, usare il nome pubblico con `--resolve` per raggiungere
@@ -135,6 +138,38 @@ bloccato.
 [Documentazione PairDrop](https://github.com/schlagmichdoch/PairDrop/blob/v1.11.3/docs/host-your-own.md),
 [Caddy DNS-01](https://caddyserver.com/docs/automatic-https#dns-challenge),
 [Modulo Cloudflare](https://github.com/caddy-dns/cloudflare)
+
+## Jellyfin su HTTPS
+
+L'app Jellyfin usa `https://jellyfin.tommasofrancescon.it` con le normali
+credenziali Jellyfin. Il backend resta su `127.0.0.1:8096` per Tailscale
+Serve. L'overlay `compose.jellyfin.yaml` dà a Caddy l'IP `10.203.253.26`
+sulla rete Docker dedicata; l'upstream è `jellyfin:8096`.
+
+In **Dashboard → Rete**, configurare `10.203.253.26` in **Proxy noti**.
+Le reti locali in uso sono `127.0.0.0/8`, `192.168.178.0/24` e la rete Docker
+`raspberry-server_web` (`172.18.0.0/16` sul mini PC). Verificare la subnet Docker
+dopo un ripristino. L'accesso remoto è abilitato per l'utente di riproduzione
+`Tommaso`. L'amministratore usa Tailscale Serve su `8446`; il bridge Seerr usa
+la rete Docker. I log di Caddy omettono URL e intestazioni di richiesta.
+
+`JELLYFIN_PUBLIC` in `config/direct-access/.env` controlla l'accesso da fuori
+LAN. Con il valore predefinito `false`, collaudare il certificato e il backend
+dal mini PC senza creare il record `A`:
+
+```bash
+curl --fail --resolve jellyfin.tommasofrancescon.it:443:192.168.178.79 \
+  https://jellyfin.tommasofrancescon.it/health
+```
+
+Per pubblicare impostare `JELLYFIN_PUBLIC=true`, ricreare solo `caddy-lan`
+con `direct_compose` e avviare il DDNS con entrambi i nomi. Per ritirare
+Jellyfin impostare `JELLYFIN_PUBLIC=false` e ricreare `caddy-lan`. Togliere
+poi il nome Jellyfin da `IP4_DOMAINS`, riavviare il DDNS ed eliminare il solo
+record `A` di Jellyfin nella zona Cloudflare. La regola `443/TCP` serve anche
+PairDrop.
+
+[Guida Jellyfin al reverse proxy](https://jellyfin.org/docs/general/post-install/networking/reverse-proxy/)
 
 ## AlterSend Personal
 
@@ -253,7 +288,7 @@ Ripristinare la voce cron e la route Tailscale con la procedura sopra.
 Conservare separatamente il token DNS e il file bcrypt di PairDrop.
 [Backup e ripristino](backup-and-restore.md#backup-di-stato)
 
-- **PairDrop in sola LAN.** Disabilitare sul FRITZ!Box l'inoltro `443/TCP`.
+- **PairDrop e Jellyfin in sola LAN.** Disabilitare sul FRITZ!Box l'inoltro `443/TCP`.
   Con il file di utenze LAN `secrets/pairdrop-users` disponibile, ricreare
   solo `caddy-lan` con `compose.yaml`, `compose.lan.yaml` e
   `compose.acme.yaml`. Senza l'overlay pubblico, Caddy limita l'accesso alla

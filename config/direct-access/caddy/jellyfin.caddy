@@ -1,0 +1,28 @@
+https://jellyfin.tommasofrancescon.it {
+	import /etc/caddy/tls-cloudflare.caddy
+	header -Server
+	header Strict-Transport-Security "max-age=31536000"
+	log {
+		format filter {
+			wrap json
+			fields {
+				request>uri delete
+				request>headers delete
+				resp_headers delete
+				user_id delete
+			}
+		}
+	}
+	@outside_lan {
+		expression `!{$JELLYFIN_PUBLIC:false}`
+		not remote_ip 192.168.178.0/24
+	}
+	route {
+		respond @outside_lan 403
+		reverse_proxy jellyfin:8096 {
+			header_up -Forwarded
+			header_up -CF-Connecting-IP
+			header_up -X-Real-IP
+		}
+	}
+}

@@ -19,7 +19,7 @@ dell'indagine sui log, i nuovi access log Caddy e la restrizione NFS a Tailscale
 | area privata sito | Tailscale Serve `8443` | no |
 | Pi-hole dashboard | Tailscale Serve `8444` | no |
 | Nextcloud | Tailscale Serve `8445`; Cloudflare Tunnel → Caddy | sì, dopo l’attivazione; login nativo |
-| Jellyfin | Tailscale Serve `8446` | no |
+| Jellyfin | Caddy su `443/TCP` con login nativo; Tailscale Serve `8446` per amministrazione | sì, solo IPv4. Accesso remoto abilitato per l'utente di riproduzione |
 | Seerr | Tailscale Serve `8457`, backend solo loopback | no |
 | Radarr | Tailscale Serve `8458`, backend solo loopback | no |
 | Sonarr | Tailscale Serve `8459`, backend solo loopback | no |
@@ -51,7 +51,7 @@ dell'indagine sui log, i nuovi access log Caddy e la restrizione NFS a Tailscale
 | proxy Nextcloud sola lettura | rete Docker `ai-connectors` | no |
 
 Gli inoltri IPv4 pubblici sul FRITZ!Box verso il mini PC sono limitati a
-`443/TCP` per PairDrop e `49737/UDP` per AlterSend.
+`443/TCP` per PairDrop e Jellyfin e `49737/UDP` per AlterSend.
 [Configurazione e rollback](direct-access.md)
 
 Non creare inoltri sul router per 22, 53, 80, 2283, 3000, 3001, 5432,

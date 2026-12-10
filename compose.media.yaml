@@ -181,6 +181,7 @@ services:
       - "127.0.0.1:8096:8096/tcp"
     networks:
       - web
+      - jellyfin-ingress
     security_opt:
       - no-new-privileges:true
 
@@ -973,6 +974,13 @@ services:
       - no-new-privileges:true
 
 networks:
+  jellyfin-ingress:
+    name: piserver-jellyfin-ingress
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.203.253.24/29
+          ip_range: 10.203.253.28/30
   omnibus-backend:
   omnibus-queue:
     internal: true

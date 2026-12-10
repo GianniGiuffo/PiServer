@@ -1,0 +1,15 @@
+services:
+  caddy-lan:
+    environment:
+      JELLYFIN_PUBLIC: ${JELLYFIN_PUBLIC:-false}
+    volumes:
+      - ./caddy/jellyfin.caddy:/etc/caddy/extra/jellyfin.caddy:ro
+    networks:
+      default:
+      jellyfin-ingress:
+        ipv4_address: 10.203.253.26
+
+networks:
+  jellyfin-ingress:
+    external: true
+    name: piserver-jellyfin-ingress

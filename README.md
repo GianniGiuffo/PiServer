@@ -39,7 +39,7 @@ soltanto dopo la scelta dell'hardware.
 | ONLYOFFICE Docs | Tailnet 8464 + risorse browser dell'editor su `cloud…/office/` | config su SSD + Restic, connettore nel DB Nextcloud |
 | Penpot | Tailnet 8470 + sottodominio via Cloudflare Tunnel, account su invito | PostgreSQL e asset su SSD + Restic |
 | Actual Budget | solo Tailnet, porta 8471, password del server | bilanci e database su SSD |
-| Jellyfin | Tailnet, porta 8446 | config su SSD, media su `/srv/media` |
+| Jellyfin | HTTPS pubblico via Caddy e IPv4, Tailnet `8446` per amministrazione | config su SSD, media su `/srv/media` |
 | Kapowarr | solo Tailnet, porta 8466 | DB su SSD, fumetti in `/srv/media/Comics`, libreria Jellyfin **Fumetti** |
 | Komga | solo Tailnet, porta 8467 | lettura pagina per pagina di `/srv/media/Comics`; account e progressi su SSD |
 | Omnibus | solo Tailnet, porta 8468 | scoperta e gestione fumetti/manga nella stessa `Comics`; database e coda su SSD |
@@ -175,7 +175,7 @@ e la [guida al backup e ripristino](docs/backup-and-restore.md).
 - [Penpot sul mini PC, collaborazione esterna e ripristino](docs/penpot.md)
 - [Actual Budget sul mini PC](docs/actual-budget.md)
 - [Accesso remoto e sicurezza](docs/security.md)
-- [PairDrop e AlterSend sul mini PC](docs/direct-access.md)
+- [PairDrop, Jellyfin e AlterSend sul mini PC](docs/direct-access.md)
 - [Configurazione iniziale dei servizi](docs/service-setup.md)
 - [Cockpit Files e gestione amministrativa del mini PC](docs/cockpit-files.md)
 - [PDF, OCR e ONLYOFFICE integrato in Nextcloud](docs/documents.md)
