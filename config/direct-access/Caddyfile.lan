@@ -25,9 +25,22 @@ import /etc/caddy/extra/*.caddy
 	tls internal
 }
 
+(pairdrop_basic) {
+	basic_auth bcrypt PairDrop {
+		import /run/secrets/pairdrop-users
+	}
+}
+
+(pairdrop_limited) {
+	pairdrop_limit {
+		import pairdrop_basic
+	}
+}
+
 https://pairdrop.tommasofrancescon.it {
 	import {$PAIRDROP_TLS:pairdrop_tls_internal}
 	header -Server
+	header Strict-Transport-Security "max-age=31536000"
 	log {
 		format filter {
 			wrap json
@@ -47,9 +60,7 @@ https://pairdrop.tommasofrancescon.it {
 	route {
 		respond @outside_lan 403
 		log_append @credential_supplied <auth_header present
-		basic_auth bcrypt PairDrop {
-			import /run/secrets/pairdrop-users
-		}
+		import {$PAIRDROP_AUTH:pairdrop_basic}
 		reverse_proxy pairdrop:3000 {
 			header_up -Authorization
 			header_up -CF-Connecting-IP
@@ -58,6 +69,7 @@ https://pairdrop.tommasofrancescon.it {
 		}
 	}
 	handle_errors 401 {
+		header Strict-Transport-Security "max-age=31536000"
 		header Content-Type "text/plain; charset=utf-8"
 		header Cache-Control no-store
 		respond "Accesso a PairDrop richiesto." 401

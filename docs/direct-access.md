@@ -93,6 +93,24 @@ I log di accesso omettono URI, intestazioni e nome utente e possono indicare
 se era presente l'intestazione di autenticazione. La rotazione delle credenziali
 è stata collaudata anche dal percorso attraverso l'IPv4 pubblico.
 
+Il dominio PairDrop invia HSTS per un anno (`max-age=31536000`), senza
+estenderlo ai sottodomini. Conservare un certificato attendibile anche se
+si riporta il servizio in LAN. L'overlay pubblico seleziona il modulo locale
+`pairdrop_limit` compilato nell'immagine Caddy tramite xcaddy. Prima di
+attivarlo, ricostruire l'immagine come indicato sotto.
+
+Cinque autenticazioni fallite in una finestra mobile di 60 secondi bloccano
+per 60 secondi ulteriori autenticazioni dallo stesso IP, anche con la password
+corretta. HTTP `429` e `Retry-After` indicano quanto attendere. Le richieste
+senza credenziali ricevono `401` e non consumano tentativi. I successi non
+consumano tentativi e non azzerano gli errori recenti. Il controllo si applica
+anche al WebSocket di PairDrop. Jellyfin è indipendente.
+
+Il contatore usa l'IP della connessione TCP diretta, ignora le intestazioni
+inoltrate e si azzera al riavvio di Caddy. I dispositivi dietro lo stesso NAT
+possono condividere il blocco. Se si introduce un altro proxy davanti a Caddy,
+rivedere questo criterio prima della pubblicazione.
+
 Prima di un ripristino, procurarsi il file delle utenze e il token Cloudflare
 da una copia protetta. Sul mini PC, avviare lo stack di produzione conservando
 i volumi esistenti. Lo stack media crea la rete di Jellyfin. Lo stack core
@@ -103,6 +121,8 @@ cd /opt/raspberry-server/config/direct-access
 direct_compose=(docker compose -f compose.yaml -f compose.lan.yaml -f compose.acme.yaml -f compose.public.yaml -f compose.jellyfin.yaml)
 "${direct_compose[@]}" config --quiet
 "${direct_compose[@]}" build caddy-lan
+# Test isolato su loopback con credenziali temporanee e attesa dello sblocco.
+python3 test-pairdrop-limit.py
 # La validazione usa un overlay senza l'IP statico del Caddy di produzione.
 docker compose -f compose.yaml -f compose.lan.yaml -f compose.acme.yaml -f compose.public.yaml run --rm --no-deps \
   -v "$PWD/caddy/jellyfin.caddy:/etc/caddy/extra/jellyfin.caddy:ro" caddy-lan \

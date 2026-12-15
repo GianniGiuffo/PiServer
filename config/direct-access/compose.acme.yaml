@@ -1,6 +1,6 @@
 services:
   caddy-lan:
-    image: piserver-caddy-cloudflare:2.11.9-0.2.4
+    image: piserver-caddy-cloudflare:2.11.9-0.2.4-limit1
     build:
       context: ./caddy
     environment:

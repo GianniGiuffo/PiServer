@@ -3,6 +3,7 @@ services:
     cpus: 1.0
     environment:
       PAIRDROP_LAN_ONLY: "false"
+      PAIRDROP_AUTH: pairdrop_limited
 
 secrets:
   pairdrop-users:
