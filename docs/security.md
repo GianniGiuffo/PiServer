@@ -19,7 +19,7 @@ dell'indagine sui log, i nuovi access log Caddy e la restrizione NFS a Tailscale
 | area privata sito | Tailscale Serve `8443` | no |
 | Pi-hole dashboard | Tailscale Serve `8444` | no |
 | Nextcloud | Tailscale Serve `8445`; Cloudflare Tunnel → Caddy | sì, dopo l’attivazione; login nativo |
-| Jellyfin | Caddy su `443/TCP` con login nativo; Tailscale Serve `8446` per amministrazione | sì, solo IPv4. Accesso remoto abilitato per l'utente di riproduzione |
+| Jellyfin | Caddy su `443/TCP` con login nativo e [limite per IP](direct-access.md#jellyfin-su-https). Tailscale Serve `8446` per amministrazione | sì, solo IPv4. Due utenti senza privilegi amministrativi abilitati da remoto |
 | Seerr | Tailscale Serve `8457`, backend solo loopback | no |
 | Radarr | Tailscale Serve `8458`, backend solo loopback | no |
 | Sonarr | Tailscale Serve `8459`, backend solo loopback | no |

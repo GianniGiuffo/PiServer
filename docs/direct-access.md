@@ -169,9 +169,29 @@ sulla rete Docker dedicata; l'upstream è `jellyfin:8096`.
 In **Dashboard → Rete**, configurare `10.203.253.26` in **Proxy noti**.
 Le reti locali in uso sono `127.0.0.0/8`, `192.168.178.0/24` e la rete Docker
 `raspberry-server_web` (`172.18.0.0/16` sul mini PC). Verificare la subnet Docker
-dopo un ripristino. L'accesso remoto è abilitato per l'utente di riproduzione
-`Tommaso`. L'amministratore usa Tailscale Serve su `8446`; il bridge Seerr usa
-la rete Docker. I log di Caddy omettono URL e intestazioni di richiesta.
+dopo un ripristino. L'accesso remoto è abilitato per due utenti senza
+privilegi amministrativi. L'amministratore usa Tailscale Serve su `8446`.
+Il bridge Seerr usa la rete Docker. I log di Caddy omettono URL e intestazioni
+di richiesta.
+
+Il modulo locale `jellyfin_login_limit` di Caddy protegge i POST di login per
+nome, ID e Quick Connect. Cinque risposte di errore (`400`, `401`, `403` o
+`404`) in 60 secondi bloccano i nuovi login dallo stesso IP per 60 secondi
+dal quinto errore. La risposta `429` include `Retry-After` in secondi. Il
+blocco non si prolunga con i tentativi respinti. Gli accessi riusciti non
+azzerano gli errori recenti. Le sessioni aperte e lo streaming restano attivi.
+
+Il contatore usa l'IP della connessione diretta a Caddy ed è separato
+da quello di PairDrop. Più dispositivi dietro lo stesso NAT possono condividere
+il blocco. I contatori si azzerano al riavvio del proxy. La regola riguarda
+il dominio servito da Caddy, inclusi i client LAN che lo usano. Il percorso
+Tailscale e il blocco nativo per account di Jellyfin sono indipendenti.
+
+Dopo aver ricostruito `caddy-lan`, eseguire `python3 test-jellyfin-limit.py`
+da `config/direct-access` sul mini PC. Il test richiede l'immagine locale
+di Jellyfin e `python:3.13.13-alpine3.22`. Avvia un server temporaneo su
+loopback senza rete esterna né volumi di produzione. Verifica accesso valido,
+errori simultanei, sessione aperta, secondo IP e sblocco dopo un minuto.
 
 `JELLYFIN_PUBLIC` in `config/direct-access/.env` controlla l'accesso da fuori
 LAN. Con il valore predefinito `false`, collaudare il certificato e il backend

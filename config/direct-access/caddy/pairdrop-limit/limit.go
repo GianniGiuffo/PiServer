@@ -1,4 +1,5 @@
-// Package pairdroplimit limits failed Basic authentication by TCP peer.
+// Package pairdroplimit limits failed logins by TCP peer, separately for
+// PairDrop (Caddy Basic auth) and Jellyfin (upstream login responses).
 package pairdroplimit
 
 import (
@@ -28,7 +29,11 @@ func init() {
 }
 
 type Limit struct {
-	Auth    *caddyhttp.Subroute
+	Auth *caddyhttp.Subroute
+	attempts
+}
+
+type attempts struct {
 	mu      sync.Mutex
 	clients map[string]*client
 	sweep   time.Time
@@ -61,7 +66,7 @@ type client struct {
 	failures []time.Time
 }
 
-func (l *Limit) acquire(ip string, now time.Time) *client {
+func (l *attempts) acquire(ip string, now time.Time) *client {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if !now.Before(l.sweep) {
@@ -84,7 +89,7 @@ func (l *Limit) acquire(ip string, now time.Time) *client {
 	return c
 }
 
-func (l *Limit) release(ip string, c *client) {
+func (l *attempts) release(ip string, c *client) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	c.users--
@@ -101,6 +106,13 @@ func (c *client) retry(now time.Time) time.Duration {
 		c.failures = c.failures[1:]
 	}
 	return 0
+}
+
+func (c *client) failed(now time.Time) {
+	// Older attempts can expire while the upstream checks credentials.
+	c.retry(now)
+	c.failures = append(c.failures, now)
+	c.expires = now.Add(window)
 }
 
 func (l *Limit) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyhttp.Handler) error {
@@ -141,9 +153,7 @@ func (l *Limit) check(ip string, c *client, w http.ResponseWriter, r *http.Reque
 	}))
 	var he caddyhttp.HandlerError
 	if errors.As(err, &he) && he.StatusCode == http.StatusUnauthorized {
-		now := time.Now()
-		c.failures = append(c.failures, now)
-		c.expires = now.Add(window)
+		c.failed(time.Now())
 	}
 	return ok, err
 }

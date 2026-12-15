@@ -17,8 +17,13 @@ https://jellyfin.tommasofrancescon.it {
 		expression `!{$JELLYFIN_PUBLIC:false}`
 		not remote_ip 192.168.178.0/24
 	}
+	@login {
+		method POST
+		path_regexp jellyfinLogin (?i)^/users/(authenticatebyname|authenticatewithquickconnect|[^/]+/authenticate)/?$
+	}
 	route {
 		respond @outside_lan 403
+		jellyfin_login_limit @login
 		reverse_proxy jellyfin:8096 {
 			header_up -Forwarded
 			header_up -CF-Connecting-IP
