@@ -42,6 +42,44 @@ raggiungere `mini-pc:8471` via TCP.
 [Installazione Docker di Actual Budget](https://actualbudget.org/docs/install/docker/) ·
 [HTTPS con Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve)
 
+## Registro degli accessi
+
+Da PowerShell, il primo comando mostra gli ultimi 50 eventi di login in ora
+italiana. Il secondo include anche le richieste di convalida riuscite.
+
+```powershell
+tailscale ssh tommaso@mini-pc bash /opt/raspberry-server/scripts/actual-budget-access.sh
+tailscale ssh tommaso@mini-pc bash /opt/raspberry-server/scripts/actual-budget-access.sh --all
+```
+
+**Accesso** indica un login riuscito con la configurazione a password del
+server. **Respinto** e **Limitato** indicano un errore del client o il
+superamento del limite di richieste. **Convalida** indica che Actual ha
+verificato una sessione o una chiave API. Può avvenire automaticamente,
+anche subito dopo il login. Una sessione salvata può restare valida con il
+dispositivo spento. Il registro non misura la presenza online.
+
+Il modulo `config/actual-budget/access.cjs` viene caricato da Node tramite
+`NODE_OPTIONS`. Osserva le risposte HTTP di login, configurazione iniziale
+e convalida. Per le richieste HTTPS inoltrate da Tailscale Serve tramite il
+gateway Docker registra l'IP della Tailnet e cerca il nome del nodo con
+MagicDNS. Se non riesce a risolverlo, conserva l'IP e mostra `-`. Per i
+collegamenti diretti registra l'IP visto dal container. Browser e sistema
+operativo sono dedotti dallo User-Agent e possono risultare imprecisi.
+
+I file giornalieri in `/data/login-audit/` sono riservati a root (directory
+`0700`, file `0600`). La pulizia avviene all'avvio e ogni ora e mantiene il
+giorno UTC corrente e i 29 precedenti. Il registro esclude corpi delle
+richieste e risposte, URL, intestazioni complete, password, token e bilanci.
+L'eventuale copia completa di `/data` include anche il registro.
+
+I test locali si eseguono con `node --test tests/actual_budget_access.test.cjs`.
+Dopo gli aggiornamenti di Actual controllare che il processo avvii ancora
+`/app/app.js` e verificare con un accesso di prova che gli eventi vengano
+scritti. Se la raccolta fallisce, cercare `Actual access audit` nei log
+del container. Il modulo lascia proseguire le richieste anche in caso di
+errore di scrittura.
+
 ## Backup e ripristino
 
 Per salvare un bilancio usare **Settings → Data → Export data** e conservare

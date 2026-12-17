@@ -96,8 +96,11 @@ services:
     image: ${ACTUAL_BUDGET_IMAGE:?Set ACTUAL_BUDGET_IMAGE in .env}
     restart: unless-stopped
     mem_limit: 512m
+    environment:
+      NODE_OPTIONS: --require=/opt/actual-access.cjs
     volumes:
       - ${DATA_DIR:?Set DATA_DIR in .env}/actual-budget:/data
+      - ./config/actual-budget/access.cjs:/opt/actual-access.cjs:ro
     ports:
       - "127.0.0.1:5006:5006/tcp"
     networks:
