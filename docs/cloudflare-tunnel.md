@@ -7,8 +7,9 @@ Browser (HTTPS) -> Cloudflare -> encrypted outbound tunnel -> cloudflared -> Cad
 ```
 
 Il tunnel funziona anche con CGNAT perché il mini PC apre una connessione
-uscente verso Cloudflare. Gli inoltri PairDrop e AlterSend appartengono alla
-configurazione di accesso diretto. [PairDrop e AlterSend](direct-access.md)
+uscente verso Cloudflare. [PairDrop, Jellyfin e AlterSend](direct-access.md)
+usano invece gli inoltri IPv4 del FRITZ!Box. PairDrop e Jellyfin condividono
+la porta `443/TCP` e usano record Cloudflare in modalità **DNS only**.
 
 ## 1. Portare il DNS del dominio su Cloudflare
 

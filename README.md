@@ -31,15 +31,15 @@ soltanto dopo la scelta dell'hardware.
 | Vaultwarden | Tailnet, porta 8469 | SSD locale + Restic |
 | Pi-hole DNS | LAN e Tailnet | SSD locale + Restic |
 | Homepage | Tailnet, porta 443 | configurazione in Git |
-| PairDrop | HTTPS su `pairdrop.tommasofrancescon.it`, autenticazione HTTP Basic, inoltro IPv4 `443/TCP` | trasferimenti WebRTC, certificato Caddy su volume Docker |
+| PairDrop | HTTPS su `pairdrop.tommasofrancescon.it`, HTTP Basic e [limite per IP](docs/direct-access.md#pairdrop-su-https) | trasferimenti WebRTC, certificato Caddy su volume Docker |
 | AlterSend Personal | App AlterSend e inoltro IPv4 `49737/UDP`, codice su Homepage via Tailnet | identità del relay su volume Docker e Restic |
 | Uptime Kuma | Tailnet, porta 8448 | SSD locale + Restic |
 | Nextcloud | Login Nextcloud su `cloud.tommasofrancescon.it` via tunnel, dopo l'attivazione; fallback Tailnet 8445 | DB/config su SSD, file su `/srv/media` |
 | Stirling PDF | solo Tailnet, porta 8463, login amministratore | config su SSD + Restic, OCR italiano/inglese |
 | ONLYOFFICE Docs | Tailnet 8464 + risorse browser dell'editor su `cloud…/office/` | config su SSD + Restic, connettore nel DB Nextcloud |
 | Penpot | Tailnet 8470 + sottodominio via Cloudflare Tunnel, account su invito | PostgreSQL e asset su SSD + Restic |
-| Actual Budget | solo Tailnet, porta 8471, password del server | bilanci e database su SSD |
-| Jellyfin | HTTPS pubblico via Caddy e IPv4, Tailnet `8446` per amministrazione | config su SSD, media su `/srv/media` |
+| Actual Budget | solo Tailnet, porta 8471, password del server | bilanci e database su SSD, [registro degli accessi](docs/actual-budget.md#registro-degli-accessi) per 30 giorni |
+| Jellyfin | HTTPS pubblico via Caddy con [limite per IP](docs/direct-access.md#jellyfin-su-https), Tailnet `8446` per amministrazione | config su SSD, media su `/srv/media` |
 | Kapowarr | solo Tailnet, porta 8466 | DB su SSD, fumetti in `/srv/media/Comics`, libreria Jellyfin **Fumetti** |
 | Komga | solo Tailnet, porta 8467 | lettura pagina per pagina di `/srv/media/Comics`; account e progressi su SSD |
 | Omnibus | solo Tailnet, porta 8468 | scoperta e gestione fumetti/manga nella stessa `Comics`; database e coda su SSD |
@@ -66,8 +66,9 @@ Nextcloud con il suo login e le condivisioni native dopo
 [l'attivazione](docs/public-sharing.md), e `/share/*` di Navidrome.
 Il sottodominio Penpot usa l'autenticazione di Penpot, con inviti
 e verifica email via Brevo. Editor, webhook e chat n8n restano nella Tailnet.
-Gli inoltri IPv4 del FRITZ!Box verso il mini PC sono `443/TCP` per PairDrop
-e `49737/UDP` per AlterSend.
+Il FRITZ!Box inoltra al mini PC le connessioni IPv4 su `443/TCP` per PairDrop
+e Jellyfin e su `49737/UDP` per AlterSend. Caddy distingue i due servizi
+HTTPS tramite il dominio e mantiene separati i contatori degli accessi falliti.
 
 ## Tre stack indipendenti
 

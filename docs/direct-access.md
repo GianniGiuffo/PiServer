@@ -301,6 +301,19 @@ alla rete Docker di PairDrop e a `raspberry-server_monitoring`.
 Le sonde restituiscono `200` o `503`. Le porte pubbliche si verificano
 separatamente da una rete esterna.
 
+## Collaudi del 15 dicembre 2026
+
+Su entrambi i domini Caddy ha restituito HSTS per un anno e ha bloccato
+il sesto tentativo di autenticazione dopo cinque errori in 60 secondi.
+Le prove hanno confermato `429` con `Retry-After`, l'accesso da un secondo
+IP e lo sblocco automatico dopo un minuto.
+
+- **PairDrop.** Due sessioni Chrome sullo stesso PC hanno trasferito un file
+  di 64 KiB via WebRTC. Il confronto byte per byte ha confermato l'integrità.
+- **Jellyfin.** La prova in produzione ha usato un nome utente inesistente.
+  Su una copia isolata, una sessione già aperta è rimasta valida durante il
+  blocco e un nuovo login con credenziali valide è riuscito dopo lo sblocco.
+
 ## Collaudi del 10 dicembre 2026
 
 | Verifica | Esito |

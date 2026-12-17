@@ -10,10 +10,10 @@ dell'indagine sui log, i nuovi access log Caddy e la restrizione NFS a Tailscale
 | --- | --- | --- |
 | Sito | Cloudflare Tunnel → Caddy | sì |
 | Vaultwarden | Tailscale Serve `8469` → loopback `8080` | no |
-| Actual Budget | Tailscale Serve `8471` → `127.0.0.1:5006`, password del server | no |
+| Actual Budget | Tailscale Serve `8471` → `127.0.0.1:5006`, password del server e [registro degli accessi](actual-budget.md#registro-degli-accessi) per 30 giorni | no |
 | webhook e chat n8n | Tailscale Serve `8449` | no |
 | Homepage | Tailscale Serve `443` | no |
-| PairDrop | FRITZ!Box `443/TCP` → `192.168.178.79:443` → Caddy, HTTPS e autenticazione HTTP Basic | sì |
+| PairDrop | FRITZ!Box `443/TCP` → `192.168.178.79:443` → Caddy, HTTPS, HTTP Basic e [limite per IP](direct-access.md#pairdrop-su-https) | sì |
 | Relay AlterSend Personal | FRITZ!Box `49737/UDP` → `192.168.178.79:49737` | sì, solo il relay UDP |
 | Codice AlterSend | Tailscale Serve HTTPS `443`, percorso `/altersend-code` → `127.0.0.1:18087` | no |
 | area privata sito | Tailscale Serve `8443` | no |
