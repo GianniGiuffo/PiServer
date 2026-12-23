@@ -94,8 +94,8 @@ ssh tommaso@mini-pc "sed -n '/^STIRLING_ADMIN_/p' /opt/raspberry-server/.env"
 Non condividere l'output in chat o nei log. Aprire Stirling dalla card Homepage
 e accedere come `admin` per visualizzare le impostazioni amministrative.
 
-Stirling usa l'immagine Full con LibreOffice, Tesseract, OCRmyPDF, Ghostscript,
-QPDF e Calibre. Lo script OCR installa `eng`, `ita` e `osd` dalla release
+Stirling usa l'immagine standard con Tesseract, OCRmyPDF, Ghostscript e QPDF.
+Lo script OCR installa `eng`, `ita` e `osd` dalla release
 upstream `tessdata_fast/4.1.0`; `TESSDATA_PREFIX` e `SYSTEM_TESSDATADIR`
 puntano al volume `/usr/share/tessdata`. Per OCR scegliere italiano, inglese
 o entrambi nell'interfaccia. Le configurazioni sono in

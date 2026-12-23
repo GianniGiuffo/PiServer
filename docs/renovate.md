@@ -20,6 +20,10 @@ di interpretare le notifiche come aggiornamenti della produzione.
 - Actual Budget è rilevato tramite `ACTUAL_BUDGET_IMAGE` in `.env.example`.
   Per aggiornare il container dopo la revisione della PR, seguire la
   [procedura di aggiornamento](actual-budget.md#aggiornamenti).
+- Per Stirling PDF la regola regex comune rileva tag e digest di
+  `STIRLING_PDF_IMAGE`. Usiamo l'[immagine ufficiale su GHCR](https://docs.stirlingpdf.com/Installation/Docker%20Install/#other-registries)
+  perché `docker.stirlingpdf.com` ha restituito HTTP 429 a Renovate durante
+  la lettura del digest, impedendo la proposta di aggiornamento.
 - Anche le versioni selezionate appositamente ricevono proposte. Una PR non
   autorizza l'aggiornamento e non verifica la compatibilitÃ  delle patch.
 - Aurral ha un avviso specifico: rivedere
