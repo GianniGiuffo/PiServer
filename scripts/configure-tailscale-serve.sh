@@ -46,6 +46,7 @@ tailscale serve --bg --https=8468 --set-path=/ http://127.0.0.1:3003
 tailscale serve --bg --https=8469 --set-path=/ http://127.0.0.1:8080
 tailscale serve --bg --https=8470 --set-path=/ http://127.0.0.1:9001
 tailscale serve --bg --https=8471 --set-path=/ http://127.0.0.1:5006
+tailscale serve --bg --https=8472 --set-path=/ http://127.0.0.1:5007
 
 echo
 echo "Private services configured:"
@@ -77,6 +78,7 @@ echo "  8467 Komga"
 echo "  8468 Omnibus"
 echo "  8469 Vaultwarden"
 echo "  8470 Penpot"
-echo "  8471 Actual Budget"
+echo "  8471 Actual Budget (Conto Tommaso)"
+echo "  8472 Actual Budget (Conto Chiara)"
 echo
 echo "Confirm with: tailscale serve status"

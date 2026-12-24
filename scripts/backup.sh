@@ -127,12 +127,16 @@ PIHOLE_STOPPED=false
 STIRLING_STOPPED=false
 PENPOT_RESUME=false
 PENPOT_STAGED=false
+ACTUAL_STAGE=
 PENPOT_STAGE=${STAGING_DIR}/penpot
 BACKUP_COMPLETED=false
 
 cleanup() {
   local exit_status=$?
   local media_can_restart=true
+  if [[ -n ${ACTUAL_STAGE} ]]; then
+    rm -rf -- "${ACTUAL_STAGE}" || echo "WARNING: failed to clean Actual staging." >&2
+  fi
   if [[ ${PENPOT_RESUME} == true ]]; then
     "${BASE[@]}" start penpot-backend || echo "WARNING: Penpot needs a manual restart." >&2
   fi
@@ -251,6 +255,10 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
+
+# STAGING_DIR is already included in BACKUP_PATHS. Use a private, fresh copy.
+ACTUAL_STAGE=$(mktemp -d "${STAGING_DIR}/actual.XXXXXXXX")
+bash "${SCRIPT_DIR}/stage-actual-budget.sh" "${ACTUAL_STAGE}"
 
 # Keep the logical database and the filesystem objects at the same point in
 # time. Resume the backend before the network transfer or other backup work.

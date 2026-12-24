@@ -38,7 +38,7 @@ soltanto dopo la scelta dell'hardware.
 | Stirling PDF | solo Tailnet, porta 8463, login amministratore | config su SSD + Restic, OCR italiano/inglese |
 | ONLYOFFICE Docs | Tailnet 8464 + risorse browser dell'editor su `cloud…/office/` | config su SSD + Restic, connettore nel DB Nextcloud |
 | Penpot | Tailnet 8470 + sottodominio via Cloudflare Tunnel, account su invito | PostgreSQL e asset su SSD + Restic |
-| Actual Budget | solo Tailnet, porta 8471, password del server | bilanci e database su SSD, [registro degli accessi](docs/actual-budget.md#registro-degli-accessi) per 30 giorni |
+| Actual Budget | solo Tailnet, Conto Tommaso 8471 e Conto Chiara 8472, password separate | bilanci e database su SSD + Restic, [registro degli accessi](docs/actual-budget.md#registro-degli-accessi) per 30 giorni |
 | Jellyfin | HTTPS pubblico via Caddy con [limite per IP](docs/direct-access.md#jellyfin-su-https), Tailnet `8446` per amministrazione | config su SSD, media su `/srv/media` |
 | Kapowarr | solo Tailnet, porta 8466 | DB su SSD, fumetti in `/srv/media/Comics`, libreria Jellyfin **Fumetti** |
 | Komga | solo Tailnet, porta 8467 | lettura pagina per pagina di `/srv/media/Comics`; account e progressi su SSD |

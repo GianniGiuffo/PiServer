@@ -60,6 +60,8 @@ usermod -aG docker "${TARGET_USER}"
 # /srv/media and is never created here: doing so could hide a failed NAS mount.
 install -d -m 0750 /srv/raspberry-server/data
 install -d -m 0750 /srv/raspberry-server/staging
+install -d -m 0700 /srv/raspberry-server/data/actual-budget \
+  /srv/raspberry-server/data/actual-budget-chiara
 install -d -m 0750 -o "${TARGET_USER}" -g "${TARGET_GROUP}" \
   /srv/raspberry-server/data/stirling-pdf/configs \
   /srv/raspberry-server/data/stirling-pdf/tessdata \

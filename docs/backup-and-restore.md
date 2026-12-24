@@ -14,6 +14,9 @@ Ogni notte `scripts/backup.sh` crea uno snapshot Restic cifrato contenente:
 - `.env`;
 - configurazioni reali dei siti e `backup.env`;
 - directory completa di Vaultwarden;
+- entrambe le istanze [Actual Budget](actual-budget.md#backup-e-ripristino),
+  copiate a turno a servizio fermo nella directory di staging prima del
+  trasferimento, con riavvio immediato delle istanze attive;
 - Pi-hole e Caddy;
 - database e impostazioni Uptime Kuma;
 - Penpot sul mini PC, con dump PostgreSQL, asset e oggetti dei progetti, `.env`, Compose, Caddyfile e route Tailscale. Per il ripristino vedere [Penpot](penpot.md#ripristino);

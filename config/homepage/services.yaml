@@ -304,10 +304,17 @@
         container: raspberry-server-uptime-kuma-1
 
 - Finanze:
-    - Actual Budget:
+    - Conto Tommaso:
         icon: mdi-wallet
         href: https://{{HOMEPAGE_VAR_TAILSCALE_FQDN}}:8471/
         siteMonitor: http://actual-budget:5006/health
-        description: Bilancio personale
+        description: Actual Budget
         server: local
         container: raspberry-server-actual-budget-1
+    - Conto Chiara:
+        icon: mdi-wallet
+        href: https://{{HOMEPAGE_VAR_TAILSCALE_FQDN}}:8472/
+        siteMonitor: http://actual-budget-chiara:5006/health
+        description: Actual Budget
+        server: local
+        container: raspberry-server-actual-budget-chiara-1
