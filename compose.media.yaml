@@ -596,6 +596,7 @@ services:
     volumes:
       - ./scripts/seerr-streamingcommunity-bridge.py:/app/bridge/bridge.py:ro
       - ./scripts/seerr_arr_fallback.py:/app/bridge/seerr_arr_fallback.py:ro
+      - ./scripts/seerr_tracking.py:/app/bridge/seerr_tracking.py:ro
       - ${DATA_DIR:?Set DATA_DIR in .env}/seerr-streamingcommunity-bridge:/state
       - ${DATA_DIR:?Set DATA_DIR in .env}/seerr/db:/seerr-db
       - ${DATA_DIR:?Set DATA_DIR in .env}/seerr:/seerr-settings:ro

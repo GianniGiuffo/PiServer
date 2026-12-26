@@ -36,6 +36,7 @@ class RequestPolicyTests(unittest.TestCase):
         self.addCleanup(self.bridge.db.close)
         self.bridge.db.execute("""CREATE TABLE work(seerr_id INTEGER PRIMARY KEY, state,
             media_type, sc_ids, missing, updated_at, context)""")
+        self.bridge.library = Mock(return_value=False)
         self.bridge.assert_arr_disconnected = Mock()
         self.bridge.seerr_api = Mock()
         self.bridge.sc_api = Mock()
@@ -62,7 +63,7 @@ class RequestPolicyTests(unittest.TestCase):
         self.request(3, 1, 2, 1)
         self.request(4, 1, 2, 1)
         self.request(17, 4, 2, 3)
-        self.request(18, 3)
+        self.request(18, 3, 2, 3)
         self.request(19, 3, 2, 3)
         self.request(20, 3, 3, 1)
         self.request(21, 4, 2, 1)
@@ -97,10 +98,10 @@ class RequestPolicyTests(unittest.TestCase):
         self.bridge.tick()
         self.bridge.tick()
         self.bridge.create_sc.assert_called_once()
-        self.assertEqual(self.bridge.work(18)[0], "done")
+        self.assertEqual(self.bridge.work(18)[0], "monitoring")
         self.assertEqual(self.db.execute(
             "SELECT status,requestedById,modifiedById FROM media_request").fetchone(),
-            (5, 4, 3))
+            (2, 4, 3))
 
     def test_tommaso_starts_without_manual_approval(self):
         request = self.request(18, 3, 2, 3)
@@ -145,7 +146,7 @@ class PriorityRoutingTests(unittest.TestCase):
         bridge.monitor_sc(10, "movie", [71], {"requester": 1, "certain": True})
         bridge.prepare_fallback.assert_not_called()
         bridge.arr.movie.assert_not_called()
-        self.assertEqual(bridge.save.call_args.args[1], "done")
+        self.assertEqual(bridge.save.call_args.args[1], "monitoring")
 
     def test_localized_subtitle_is_manual_match_instead_of_arr_fallback(self):
         source = {"id": 842,
@@ -183,7 +184,7 @@ class PriorityRoutingTests(unittest.TestCase):
             {"id": 72, "status": "failed", "season": 2, "episode_number": 2},
         ]
         bridge.sc_api.side_effect = rows + rows
-        context = {"requester": 1, "certain": True, "expected": {"2": [1, 2]}}
+        context = {"requester": 1, "certain": True, "aired": {"2": [1, 2]}}
         bridge.monitor_sc(11, "tv", [71, 72], context)
         self.assertEqual(bridge.prepare_fallback.call_args.args[4], {2: {2}})
 
@@ -195,7 +196,7 @@ class PriorityRoutingTests(unittest.TestCase):
         bridge.dispatch_fallback(12, "movie", [71], context)
         bridge.arr.movie.assert_called_once()
         bridge.arr.search_movie.assert_not_called()
-        self.assertEqual(bridge.save.call_args.args[1], "fallback_done")
+        self.assertEqual(bridge.save.call_args.args[1], "monitoring")
 
     def test_new_radarr_movie_defers_search_until_intent_is_saved(self):
         from seerr_arr_fallback import ArrFallback
@@ -226,7 +227,7 @@ class PriorityRoutingTests(unittest.TestCase):
         context = {"tmdb_id": 863}
         bridge.dispatch_fallback(13, "movie", [], context)
         self.assertEqual([call.args[1] for call in bridge.save.call_args_list],
-                         ["fallback_command_intent", "fallback_done"])
+                         ["fallback_command_intent", "monitoring"])
         bridge.arr.search_movie.assert_called_once_with(201)
 
     def test_series_without_tvdb_id_uses_real_sonarr_lookup(self):

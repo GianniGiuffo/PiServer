@@ -3,8 +3,8 @@
 
 Seerr has no configured Arr services in priority mode. Its admin requests are
 already approved at insertion, so a webhook cannot stop Seerr's Arr subscriber.
-The bridge reserves each new request in Seerr's SQLite database, tracks source
-episodes durably, and calls the real Arr APIs only for confirmed gaps/failures.
+The bridge owns its durable work queue. Seerr stays approved until its
+Jellyfin scanner confirms availability of the requested film or seasons.
 """
 
 from __future__ import annotations
@@ -26,24 +26,19 @@ from pathlib import Path
 import requests
 
 from seerr_arr_fallback import ArrFallback, UncertainSeries
+from seerr_tracking import Tracking, nightly_slot, pairs
 
 
 LOG = logging.getLogger("seerr-bridge")
 OPEN = {"pending", "approved", "downloading", "needs_attention"}
 SUCCESS = {"completed", "available"}
 FAILURE = {"failed", "denied", "cancelled"}
-ACTIVE = {"matching", "running", "review", "fallback_prepare",
-          "fallback_command_intent"}
-
-
-# Apply the same rule to the poll, the atomic claim, and resumed jobs.
-# Seerr records the approver in modifiedById. Status 5 is only for resuming
-# work already claimed by this bridge, never for discovering new requests.
+# Only approved requests are actionable. Seerr auto-approves the two managers.
 ROUTABLE = """(
     (requestedById = :admin AND id >= :admin_start)
     OR (id >= :start AND requestedById NOT IN (:admin, :disabled) AND (
         requestedById = :tommaso
-        OR (status IN (2, 5) AND modifiedById IN (:tommaso, :admin))
+        OR (status=2 AND modifiedById IN (:tommaso, :admin))
     ))
 )"""
 
@@ -64,6 +59,8 @@ def normalized(value: str) -> str:
 def title_score(candidate: str, wanted: str) -> float:
     if not candidate or not wanted:
         return 0.0
+    if candidate == wanted:
+        return 2.0
     similarity = SequenceMatcher(None, candidate, wanted).ratio()
     # Localized releases often append a subtitle, e.g. the Italian release
     # name of a movie. Keep them for manual review even without year/ID.
@@ -115,7 +112,7 @@ def choose(candidates: list[dict], names: list[str], wanted_year: str,
     return top[1], bool(unique and (top[2] or (top[3] and top[4])))
 
 
-class Bridge:
+class Bridge(Tracking):
     def __init__(self) -> None:
         self.seerr_url = required("SEERR_URL").rstrip("/")
         self.sc_url = required("STREAMINGCOMMUNITY_URL").rstrip("/")
@@ -178,7 +175,10 @@ class Bridge:
     @staticmethod
     def _request(session: requests.Session, base: str, method: str,
                  path: str, **kwargs):
-        response = session.request(method, base + path, timeout=30, **kwargs)
+        # The watch creation call enumerates every published season before
+        # returning. Keep the normal timeout for all other requests.
+        timeout = (5, 180) if path == "/api/watches" and method == "POST" else 30
+        response = session.request(method, base + path, timeout=timeout, **kwargs)
         response.raise_for_status()
         return response.json() if response.content else {}
 
@@ -227,27 +227,15 @@ class Bridge:
         self.db.commit()
 
     def hold_seerr(self, request_id: int, user_id: int) -> bool:
-        """Guarded status claim; SQLite bypasses Seerr's Arr subscriber."""
-        with self.seerr_db:
-            changed = self.seerr_db.execute(f"""UPDATE media_request
-                SET status=5, updatedAt=CURRENT_TIMESTAMP
-                WHERE id=:rid AND requestedById=:uid AND status IN (1,2)
-                AND {ROUTABLE}""", dict(self.routing, rid=request_id, uid=user_id)).rowcount
-        if changed:
-            LOG.info("Seerr request %s reserved", request_id)
-            return True
-        return self.can_route(request_id, user_id, claimed=True)
-
-    def can_route(self, request_id: int, user_id: int, *, claimed: bool) -> bool:
-        status = "status=5" if claimed else "status IN (1,2)"
+        """Authorization check only. The work table, not a Seerr status, owns the job."""
         return self.seerr_db.execute(f"""
             SELECT 1 FROM media_request WHERE id=:rid AND requestedById=:uid
-            AND {status} AND {ROUTABLE}""",
+            AND status=2 AND {ROUTABLE}""",
             dict(self.routing, rid=request_id, uid=user_id)).fetchone() is not None
 
     def new_ids(self) -> list[int]:
         rows = self.seerr_db.execute(f"""
-            SELECT id FROM media_request WHERE status IN (1,2) AND {ROUTABLE}
+            SELECT id FROM media_request WHERE status=2 AND {ROUTABLE}
             ORDER BY id""", self.routing).fetchall()
         return [row[0] for row in rows if self.work(row[0]) is None]
 
@@ -277,6 +265,8 @@ class Bridge:
                                        params={"slug": item.get("slug", ""),
                                                "version": site_version})
                 item["tmdb_id"] = metadata.get("tmdb_id")
+                if not item.get("release_date") and metadata.get("year"):
+                    item["release_date"] = str(metadata["year"])
             except requests.RequestException:
                 item["tmdb_id"] = None
         return ranked
@@ -285,6 +275,7 @@ class Bridge:
         rows = self.sc_api("GET", "/api/requests")
         return [row for row in rows
                 if row.get("source") == "streamingcommunity"
+                and row.get("media_type") == ("film" if seasons is None else "episode")
                 and str(row.get("external_id")) == str(candidate["id"])
                 and (seasons is None or row.get("season") in seasons)
                 and row.get("audio_languages") == ["ita"]
@@ -297,39 +288,69 @@ class Bridge:
         output = row.get("output_path")
         return bool(output and Path(output).is_file()) or row.get("status") == "available"
 
-    def requested_episodes(self, tmdb_id: int, seasons: list[int]) -> dict[int, set[int]]:
-        expected = {}
-        for season in seasons:
-            data = self.seerr_api("GET", f"/tv/{tmdb_id}/season/{season}")
-            expected[season] = {int(row["episodeNumber"]) for row in data["episodes"]
-                                if int(row.get("episodeNumber") or 0) > 0}
-            if not expected[season]:
-                raise RuntimeError(f"No episode metadata for season {season}")
-        return expected
+    def find_candidate(self, kind, details, ctx):
+        _, wanted_year, names = seerr_title(details, kind)
+        if kind == "tv":
+            try:
+                local = self.seerr_api("GET", f"/tv/{ctx['tmdb_id']}",
+                                       params={"language": "it-IT"})
+                names = list(dict.fromkeys(names + seerr_title(local, kind)[2]))
+            except requests.RequestException:
+                pass
+        candidates = self.sc_candidates(names, kind)
+        best, certain = choose(candidates, names, wanted_year, ctx["tmdb_id"])
+        # A blank year makes the downloader accept an older namesake's folder.
+        if best and wanted_year and str(best.get("tmdb_id")) == str(ctx["tmdb_id"]):
+            best = dict(best, release_date=wanted_year)
+        return best, certain
 
-    def create_sc(self, candidate: dict, media_type: str,
-                  seasons: list[int]) -> list[int]:
-        base = {"source": "streamingcommunity", "external_id": str(candidate["id"]),
+    def submit_one(self, candidate, season=None, episode=None):
+        data = {"source": "streamingcommunity", "external_id": str(candidate["id"]),
                 "title": candidate["name"], "year": year(candidate.get("release_date")),
                 "poster": candidate.get("poster"), "audio_languages": ["ita"],
-                "subtitle_languages": ["eng", "ita"]}
+                "subtitle_languages": ["eng", "ita"], "media_type": "film"}
+        if episode is not None:
+            data.update(media_type="episode", season=season, episode_number=str(episode),
+                        slug=candidate["slug"])
+        try:
+            self.sc_api("POST", "/api/requests", json=data)
+        except requests.HTTPError as error:
+            if error.response.status_code not in (400, 404):
+                raise
+
+    def submit_episodes(self, candidate, missing, rows):
+        for row in rows:
+            if row["status"] in OPEN | {"denied", "cancelled"} or self.source_success(row):
+                if str(row.get("episode_number")).isdigit() and row.get("season") is not None:
+                    missing.discard((int(row["season"]), int(row["episode_number"])))
+        if not missing:
+            return
+        path = f"/api/tv/{candidate['id']}"
+        params = {"slug": candidate["slug"], "version": self.sc_api("GET", "/api/domain")["version"]}
+        seasons = self.sc_api("GET", path + "/seasons", params=params)["seasons"]
+        token = self.sc_api("GET", path + "/token")["token"]
+        for season in sorted({s for s, _ in missing} & set(map(int, seasons))):
+            episodes = self.sc_api("GET", f"{path}/seasons/{season}/episodes",
+                                   params={**params, "token": token, "title": candidate["name"],
+                                           "year": year(candidate.get("release_date"))})
+            for ep in episodes:
+                if not str(ep.get("n")).isdigit() or ep.get("in_library"):
+                    continue
+                number = int(ep["n"])
+                if (season, number) in missing:
+                    self.submit_one(candidate, season, number)
+                    missing.remove((season, number))
+
+    def create_sc(self, candidate, media_type, context):
+        seasons = list(map(int, context["expected"])) if media_type == "tv" else None
+        rows = self.sc_rows_for(candidate, seasons)
         if media_type == "movie":
-            if not self.sc_rows_for(candidate, None):
-                try:
-                    self.sc_api("POST", "/api/requests", json={**base, "media_type": "film"})
-                except requests.HTTPError as error:
-                    if error.response.status_code not in (400, 404):
-                        raise
+            if not rows:
+                self.submit_one(candidate)
         else:
-            for season in seasons:
-                if not self.sc_rows_for(candidate, [season]):
-                    try:
-                        self.sc_api("POST", "/api/requests/season", json={
-                            **base, "slug": candidate.get("slug"), "season": season})
-                    except requests.HTTPError as error:
-                        if error.response.status_code not in (400, 404):
-                            raise
-        rows = self.sc_rows_for(candidate, None if media_type == "movie" else seasons)
+            missing = pairs(context["aired"]) - pairs(context["present"])
+            self.submit_episodes(candidate, missing, rows)
+        rows = self.sc_rows_for(candidate, seasons)
         return sorted({int(row["id"]) for row in rows
                        if row.get("status") in OPEN | SUCCESS | FAILURE})
 
@@ -361,7 +382,7 @@ class Bridge:
     def start_request(self, request: dict) -> None:
         request_id = int(request["id"])
         requester = int(request["requestedBy"]["id"])
-        if not self.can_route(request_id, requester, claimed=False):
+        if not self.hold_seerr(request_id, requester):
             return
         media_type = request.get("type") or request["media"].get("mediaType")
         if media_type not in ("movie", "tv") or request.get("is4k"):
@@ -369,46 +390,51 @@ class Bridge:
                       context={"reason": "unsupported type or 4K"})
             LOG.warning("Request %s needs operator review (type/4K)", request_id)
             return
-        context = {"requester": requester, "tmdb_id": int(request["media"]["tmdbId"])}
+        context = {"requester": requester, "tmdb_id": int(request["media"]["tmdbId"]),
+                   "slot": nightly_slot(), "check_after": int(time.time()) + 300}
         self.save(request_id, "matching", media_type, context=context)
         self.match_request(request, context)
 
     def match_request(self, request: dict, context: dict) -> None:
         request_id = int(request["id"])
         media_type = request.get("type") or request["media"].get("mediaType")
-        if not self.hold_seerr(request_id, int(context["requester"])):
-            self.save(request_id, "needs_attention", media_type, context=context)
+        if not self.permitted(request_id, context):
+            self.save(request_id, "stopped", media_type, context=context)
             return
         tmdb_id = int(context["tmdb_id"])
         details = self.seerr_api("GET", f"/{media_type}/{tmdb_id}")
         title, wanted_year, names = seerr_title(details, media_type)
         if not names:
-            self.save(request_id, "needs_attention", media_type, context=context)
-            return
+            raise RuntimeError("Missing title metadata")
         context.update({"title": title, "year": wanted_year,
                         "tvdb_id": request["media"].get("tvdbId")})
-        seasons = ([int(s["seasonNumber"]) for s in request.get("seasons", [])]
-                   if media_type == "tv" else [])
         if media_type == "tv":
-            if not seasons:
-                self.save(request_id, "needs_attention", media_type, context=context)
-                return
-            expected = self.requested_episodes(tmdb_id, seasons)
-            context["expected"] = {str(s): sorted(numbers)
-                                   for s, numbers in expected.items()}
+            self.update_plan(request, details, context)
+        present = self.library(media_type, context)
         self.save(request_id, "matching", media_type, context=context)
         try:
-            candidates = self.sc_candidates(names, media_type)
-            best, certain = choose(candidates, names, wanted_year, tmdb_id)
+            best, certain = self.find_candidate(media_type, details, context)
+            if not self.permitted(request_id, context):
+                self.save(request_id, "stopped", media_type, context=context)
+                return
+            if media_type == "tv" and best and certain:
+                context["certain"] = True
+                self.try_follow(best, context)
+            if present:
+                self.save(request_id, "monitoring", media_type, context=context)
+                return
             if best is None:
                 self.prepare_fallback(request_id, media_type, [], context)
                 return
             context["candidate"] = {key: best.get(key) for key in
-                                    ("id", "name", "slug", "release_date", "poster")}
+                                    ("id", "name", "slug", "release_date", "poster", "tmdb_id")}
             context["certain"] = certain
             self.save(request_id, "matching", media_type, context=context)
-            ids = self.create_sc(best, media_type, seasons)
+            ids = self.create_sc(best, media_type, context)
         except (requests.RequestException, OSError) as error:
+            if present:
+                self.save(request_id, "monitoring", media_type, context=context)
+                return
             self.source_failure(request_id, media_type, [], context, error)
             return
         if not ids:
@@ -425,10 +451,13 @@ class Bridge:
             missing = missing if missing is not None else {
                 int(season): set(numbers)
                 for season, numbers in context.get("expected", {}).items()}
+            eligible = pairs(context["aired"]) - pairs(context["present"])
+            missing = {s: {ep for ep in eps if (s, ep) in eligible}
+                       for s, eps in missing.items()}
             context["missing"] = {str(season): sorted(numbers)
                                   for season, numbers in missing.items() if numbers}
             if not context["missing"]:
-                self.save(request_id, "done", media_type, ids, context)
+                self.save(request_id, "monitoring", media_type, ids, context)
                 return
         self.save(request_id, "fallback_prepare", media_type, ids, context)
         self.dispatch_fallback(request_id, media_type, ids, context)
@@ -446,7 +475,7 @@ class Bridge:
                     self.save(request_id, "fallback_command_intent", media_type,
                               ids, context)
                     self.arr.search_movie(movie_id)
-                self.save(request_id, "fallback_done", media_type, ids, context)
+                self.save(request_id, "monitoring", media_type, ids, context)
                 LOG.info("Request %s handed to Radarr", request_id)
                 return
             missing = {int(season): set(numbers)
@@ -457,20 +486,23 @@ class Bridge:
                 missing)
             context.update({"arr_id": series_id, "episode_ids": episode_ids})
             if not episode_ids:
-                self.save(request_id, "fallback_done", media_type, ids, context)
+                self.save(request_id, "monitoring", media_type, ids, context)
                 return
             # At-most-once search command across restarts. A crash in this
             # narrow interval is reconciled from Sonarr's command history.
             context["command_kind"] = "tv"
             self.save(request_id, "fallback_command_intent", media_type, ids, context)
             self.arr.search_episodes(episode_ids)
-            self.save(request_id, "fallback_done", media_type, ids, context)
+            self.save(request_id, "monitoring", media_type, ids, context)
             LOG.info("Request %s handed %s episode(s) to Sonarr",
                      request_id, len(episode_ids))
         except UncertainSeries:
-            self.save(request_id, "needs_attention", media_type, ids, context)
+            context["arr_status"] = "ambiguous"
+            self.save(request_id, "monitoring", media_type, ids, context)
             LOG.warning("Request %s needs a TVDB match before Sonarr fallback", request_id)
         except (requests.RequestException, LookupError, RuntimeError) as error:
+            if self.work(request_id)[0] == "fallback_prepare":
+                self.save(request_id, "monitoring", media_type, ids, context)
             LOG.warning("Fallback for request %s deferred: %s",
                         request_id, type(error).__name__)
 
@@ -488,33 +520,45 @@ class Bridge:
             if any(str(row.get("name", "")).lower() == name
                    and set((row.get("body") or {}).get(field, [])) == wanted
                    for row in rows):
-                self.save(request_id, "fallback_done", media_type, ids, context)
+                self.save(request_id, "monitoring", media_type, ids, context)
             else:
-                self.save(request_id, "needs_attention", media_type, ids, context)
+                context["arr_status"] = "unconfirmed"
+                self.save(request_id, "monitoring", media_type, ids, context)
                 LOG.warning("Request %s: Arr search acknowledgement uncertain", request_id)
         except requests.RequestException:
             LOG.warning("Request %s: Arr command reconciliation deferred", request_id)
 
     def monitor_sc(self, request_id: int, media_type: str,
                    ids: list[int], context: dict) -> None:
-        if not self.hold_seerr(request_id, int(context["requester"])):
-            self.save(request_id, "needs_attention", media_type, ids, context)
+        if not self.permitted(request_id, context):
+            self.save(request_id, "monitoring", media_type, ids, context)
             return
-        rows = [self.sc_api("GET", f"/api/requests/{sc_id}") for sc_id in ids]
+        try:
+            rows = [self.sc_api("GET", f"/api/requests/{sc_id}") for sc_id in ids]
+        except requests.HTTPError as error:
+            if error.response.status_code != 404:
+                raise
+            self.save(request_id, "monitoring", media_type, ids, context)
+            return
         if context.get("certain"):
             for row in rows:
                 if row.get("status") == "pending":
                     self.sc_api("POST", f"/api/requests/{row['id']}/approve", json={})
             rows = [self.sc_api("GET", f"/api/requests/{sc_id}") for sc_id in ids]
         elif any(row.get("status") == "pending" for row in rows):
-            self.save(request_id, "review", media_type, ids, context)
+            if self.work(request_id)[0] != "review":
+                self.save(request_id, "review", media_type, ids, context)
             return
         if any(row.get("status") in OPEN for row in rows):
-            self.save(request_id, "running", media_type, ids, context)
+            if self.work(request_id)[0] != "running":
+                self.save(request_id, "running", media_type, ids, context)
+            return
+        if context.get("nightly"):
+            self.save(request_id, "monitoring", media_type, ids, context)
             return
         if media_type == "movie":
             if any(self.source_success(row) for row in rows):
-                self.save(request_id, "done", media_type, ids, context)
+                self.save(request_id, "monitoring", media_type, ids, context)
             else:
                 self.prepare_fallback(request_id, media_type, ids, context)
             return
@@ -522,44 +566,54 @@ class Bridge:
                      for row in rows if self.source_success(row)
                      and row.get("season") is not None
                      and str(row.get("episode_number") or "").isdigit()}
+        delivered |= pairs(context.get("present", {}))
         expected = {int(season): set(numbers)
-                    for season, numbers in context["expected"].items()}
+                    for season, numbers in context["aired"].items()}
         missing = {season: numbers - {ep for s, ep in delivered if s == season}
                    for season, numbers in expected.items()}
         if any(missing.values()):
             self.prepare_fallback(request_id, media_type, ids, context, missing)
         else:
-            self.save(request_id, "done", media_type, ids, context)
+            self.save(request_id, "monitoring", media_type, ids, context)
 
     def tick(self) -> None:
         self.assert_arr_disconnected()
         for request_id in self.new_ids():
             try:
                 self.start_request(self.seerr_api("GET", f"/request/{request_id}"))
-            except (requests.RequestException, KeyError, TypeError, ValueError,
+            except (requests.RequestException, LookupError, TypeError, ValueError,
                     RuntimeError) as error:
                 LOG.warning("Request %s deferred: %s", request_id, type(error).__name__)
         rows = self.db.execute("SELECT seerr_id FROM work WHERE state IN "
-                               "('matching','running','review','fallback_prepare',"
+                               "('matching','running','review','monitoring','fallback_prepare',"
                                "'fallback_command_intent')").fetchall()
         for (request_id,) in rows:
+            state = None
             try:
                 state, media_type, ids, context = self.work(request_id)
+                if state in ("monitoring", "running", "review") and self.track(
+                        request_id, media_type, ids, context, state):
+                    continue
                 if state == "matching":
+                    if time.time() < context.get("retry_after", 0):
+                        continue
                     request = self.seerr_api("GET", f"/request/{request_id}")
                     self.match_request(request, context)
                 elif state in ("running", "review"):
                     self.monitor_sc(request_id, media_type, ids, context)
                 elif state == "fallback_prepare":
-                    if not self.can_route(request_id, int(context["requester"]), claimed=True):
+                    if not self.permitted(request_id, context):
                         self.save(request_id, "needs_attention", media_type, ids, context)
                         continue
                     self.dispatch_fallback(request_id, media_type, ids, context)
                 elif state == "fallback_command_intent":
                     self.reconcile_command(request_id, media_type, ids, context)
-            except (requests.RequestException, KeyError, TypeError, ValueError,
+            except (requests.RequestException, LookupError, TypeError, ValueError,
                     RuntimeError,
                     sqlite3.Error, OSError) as error:
+                if state == "matching" and self.work(request_id)[0] == "matching":
+                    context["retry_after"] = int(time.time()) + 300
+                    self.save(request_id, state, media_type, ids, context)
                 LOG.warning("Request %s monitoring deferred: %s",
                             request_id, type(error).__name__)
 

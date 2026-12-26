@@ -410,9 +410,48 @@ Se StreamingCommunity scarica il film, Radarr non riceve alcuna richiesta. Per
 le serie il bridge confronta i singoli episodi richiesti con quelli completati:
 Sonarr cerca solo gli episodi mancanti o falliti, mai l'intera stagione già
 presa in carico da StreamingCommunity. Le richieste e gli intenti di ricerca
-sono persistenti per impedire duplicati dopo i riavvii. Il bridge usa il
-database SQLite di Seerr per riservare le richieste; verificarne la
-compatibilità quando si aggiorna Seerr.
+sono persistenti per impedire duplicati dopo i riavvii. Il bridge registra la
+presa in carico nella tabella `work` di `bridge.db`. Lascia la richiesta
+**Approvata** in Seerr. Con il permesso **Manage Requests**, Seerr approva
+direttamente le richieste di Tommaso e dell’admin.
+
+### Disponibilità, serie seguite e controllo delle 03:00
+
+- Il bridge verifica circa ogni cinque minuti il catalogo Jellyfin e, dopo
+  il passaggio a Radarr o Sonarr, i file e le code di importazione.
+  Una risposta positiva del downloader o l’invio di una ricerca agli Arr
+  non bastano a chiudere una richiesta. In `monitoring` il lavoro resta
+  persistente senza scadenza, anche dopo un riavvio.
+- Seerr aggiorna la disponibilità con le proprie scansioni. Il bridge
+  confronta gli identificativi del film oppure stagione e numero di ogni
+  episodio in Jellyfin, escludendo gli episodi virtuali. Verifica solo le
+  stagioni richieste. Una serie parzialmente disponibile può quindi avere
+  una richiesta completata. Per correggere stati rimasti indietro verifica
+  anche la disponibilità in Seerr prima di aggiornare `season_request` o
+  `media_request`. Queste correzioni SQLite non generano notifiche native.
+- Alle **03:00 Europe/Rome** il primo ciclo utile ripete la ricerca su
+  StreamingCommunity per i contenuti ancora mancanti. Il campo `slot` nel
+  contesto salva il giorno di elaborazione. Dopo un fermo si recupera
+  l’ultima scansione dovuta. Il controllo esclude episodi già presenti,
+  in coda, non ancora trasmessi o privi di data. Non rilancia ogni notte
+  i comandi di ricerca degli Arr. Se le code non sono verificabili evita
+  nuovi invii al downloader.
+- Per le serie in produzione con ID TMDB verificato, il bridge attiva
+  **Segui** e il download automatico su StreamingCommunity Downloader.
+  Il downloader registra gli episodi già pubblicati come punto di partenza.
+  Il bridge recupera separatamente quelli mancanti delle stagioni richieste.
+  L’iscrizione è per serie, comprende le stagioni future e continua dopo
+  la chiusura della richiesta. Si gestisce da **Serie seguite** nel
+  downloader. Sul mini PC il suo intervallo è di quattro ore.
+- Se una richiesta Seerr viene rimossa o rifiutata, il bridge interrompe
+  il monitoraggio di quella richiesta. I download già avviati e le
+  iscrizioni condivise restano gestiti dal downloader. Un abbinamento
+  incerto non attiva l’iscrizione automatica.
+
+Prima di aggiornare Seerr o il downloader, verificare gli schemi SQLite,
+le API delle serie seguite e i test con `python -m unittest discover -s tests -p 'test_seerr*.py'`.
+Il modulo `scripts/seerr_tracking.py` è montato in sola lettura. Dopo
+l’aggiornamento ricreare solo il bridge con il comando sopra.
 
 Se una serie non ha TVDB ID su TMDB, l'unico percorso di ricerca usato dalla
 finestra Seerr è inoltrato da `seerr-front` al bridge. Il bridge interroga Sonarr
