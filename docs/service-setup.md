@@ -271,6 +271,39 @@ La configurazione risiede in `/srv/raspberry-server/data/seerr` ed entra nel
 backup Restic. La card corrispondente è nella sezione **Media** di
 Homepage.
 
+Per l’accesso esterno seguire la [procedura Cloudflare](cloudflare-tunnel.md#seerr).
+Il login rimane quello di Seerr. Mantenere la chiave API sulle integrazioni interne.
+
+### Aggiornamento del 26 dicembre 2026
+
+Il mini PC eseguiva già [Seerr 3.5.2](https://github.com/seerr-team/seerr/releases/tag/v3.5.2).
+Il downloader e il bridge sono passati da 2.9.1 a
+[2.10.1](https://github.com/EdoardoFiore/StreamingCommunity-downloader/releases/tag/v2.10.1)
+con la stessa immagine della [PR #123](https://github.com/GianniGiuffo/PiServer/pull/123).
+I tag e i digest sono in `.env.example`. La logica del bridge è invariata.
+
+A servizi fermi sono stati trasferiti da admin a Tommaso 24 film, 7 serie
+e 13 richieste Seerr. Il confronto con il backup ha confermato tutti gli ID
+e gli stati delle richieste. Credenziali, permessi, sessioni e autore delle
+approvazioni sono rimasti invariati. Il bridge elabora ancora le nuove
+richieste dei soli account admin e NormalUser. Trasferire lo storico a
+Tommaso non abilita l’elaborazione delle sue nuove richieste.
+
+I 10 test del bridge sono passati senza rete. Dopo il riavvio, i tre database
+SQLite hanno superato il controllo di integrità. Il downloader conserva 79
+richieste (53 completate, 19 negate e 7 fallite). Le 14 lavorazioni storiche
+del bridge risultano concluse, 6 con `done` e 8 con `fallback_done`.
+
+Le copie private si trovano sul mini PC in
+`~/service-backups/seerr-sc-20261226/`. Per un ripristino fermare bridge,
+downloader e Seerr, salvare lo stato corrente e verificare eventuali nuove
+richieste. Usare le copie a freddo `offline/sc`, `offline/bridge` e
+`offline/db` per le rispettive directory del downloader, del bridge e di
+`seerr/db`, preservando proprietari e permessi. Ripristinare la sola
+`STREAMINGCOMMUNITY_IMAGE` da `pre/stack.env` insieme al database precedente.
+Riavviare Seerr e downloader prima del bridge e ricontrollare integrità e stati.
+La directory `stage` contiene solo la prova di aggiornamento.
+
 ## Radarr, Sonarr, Prowlarr e qBittorrent
 
 Le interfacce sono disponibili esclusivamente sulla Tailnet:

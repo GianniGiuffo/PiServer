@@ -43,7 +43,7 @@ soltanto dopo la scelta dell'hardware.
 | Kapowarr | solo Tailnet, porta 8466 | DB su SSD, fumetti in `/srv/media/Comics`, libreria Jellyfin **Fumetti** |
 | Komga | solo Tailnet, porta 8467 | lettura pagina per pagina di `/srv/media/Comics`; account e progressi su SSD |
 | Omnibus | solo Tailnet, porta 8468 | scoperta e gestione fumetti/manga nella stessa `Comics`; database e coda su SSD |
-| Seerr | Tailnet, porta 8457 | config su SSD, discovery collegata a Jellyfin |
+| Seerr | Tailnet `8457` e [Cloudflare Tunnel](docs/cloudflare-tunnel.md#seerr) dopo l’attivazione della route | config su SSD, discovery collegata a Jellyfin |
 | Radarr | Tailnet, porta 8458 | config su SSD, film in `/srv/media/downloads/Films` |
 | Sonarr | Tailnet, porta 8459 | config su SSD, serie in `/srv/media/downloads/Series` |
 | Prowlarr | Tailnet, porta 8460 | config su SSD, indexer condivisi con Radarr/Sonarr |
@@ -120,7 +120,9 @@ e i comandi mirati per mini-PC e rack-pi sono in
 [docs/service-updates-2026-10.md](docs/service-updates-2026-10.md).
 La pulizia e gli aggiornamenti Vaultwarden/Prowlarr/Jellyfin/Seerr sono in
 [docs/media-updates-2026-10.md](docs/media-updates-2026-10.md).
-Il deploy di StreamingCommunity 2.6.0 e le verifiche del bridge Seerr sono in
+Per [Seerr 3.5.2 e StreamingCommunity 2.10.1](docs/service-setup.md#aggiornamento-del-26-dicembre-2026)
+sono documentati il trasferimento della watchlist, i controlli e il ripristino.
+Il precedente deploy di StreamingCommunity 2.6.0 è in
 [docs/streamingcommunity-update-2026-10.md](docs/streamingcommunity-update-2026-10.md).
 
 Il sito viene controllato ogni minuto e ricostruito soltanto quando cambia il

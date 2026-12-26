@@ -20,7 +20,7 @@ dell'indagine sui log, i nuovi access log Caddy e la restrizione NFS a Tailscale
 | Pi-hole dashboard | Tailscale Serve `8444` | no |
 | Nextcloud | Tailscale Serve `8445`; Cloudflare Tunnel → Caddy | sì, dopo l’attivazione; login nativo |
 | Jellyfin | Caddy su `443/TCP` con login nativo e [limite per IP](direct-access.md#jellyfin-su-https). Tailscale Serve `8446` per amministrazione | sì, solo IPv4. Due utenti senza privilegi amministrativi abilitati da remoto |
-| Seerr | Tailscale Serve `8457`, backend solo loopback | no |
+| Seerr | Tailscale Serve `8457` e [Cloudflare Tunnel → Caddy](cloudflare-tunnel.md#seerr) | dopo l’attivazione della route, login Seerr |
 | Radarr | Tailscale Serve `8458`, backend solo loopback | no |
 | Sonarr | Tailscale Serve `8459`, backend solo loopback | no |
 | Prowlarr | Tailscale Serve `8460`, backend solo loopback | no |
@@ -161,14 +161,19 @@ Jellyfin.
 
 ## Seerr e Jellyfin Helper
 
-Seerr pubblica la porta applicativa `5055` soltanto sul loopback host; la UI è
-raggiungibile esclusivamente dalla Tailnet tramite Tailscale Serve `8457`.
+Sul mini PC le porte `5055` (frontend) e `5056` (diagnostica) rimangono
+sul loopback. Tailscale Serve `8457` usa il frontend. Per il dominio Seerr,
+Caddy accetta solo il connettore `cloudflared` su `10.203.253.2`, impone HTTPS
+e disabilita la cache. Rimuove `X-Api-Key` e `X-Api-User` dalle richieste
+pubbliche. Il lookup TVDB passa dal frontend con verifica della sessione.
+Il webhook del bridge e il downloader restano privati.
+
 Jellyfin Helper usa `http://seerr:5055` sulla rete Docker `web`, quindi l'API
 key non attraversa la LAN né Internet. La directory di configurazione Seerr,
 che contiene account, sessioni e API key, entra nel backup Restic cifrato.
 
-Seerr non monta i media e comunica con Radarr e Sonarr soltanto sulla rete
-Docker. Radarr, Sonarr, Prowlarr e qBittorrent pubblicano i rispettivi
+Seerr non monta i media. In modalità priorità è il bridge a contattare
+Radarr e Sonarr sulla rete Docker. Radarr, Sonarr, Prowlarr e qBittorrent pubblicano i rispettivi
 backend soltanto su `127.0.0.1`; l'accesso umano passa da Tailscale Serve.
 La porta peer qBittorrent non è pubblicata e UPnP/NAT-PMP restano disabilitati:
 non sono richiesti inoltri sul router. Le attività di pulizia di Jellyfin Helper

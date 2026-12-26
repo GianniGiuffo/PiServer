@@ -67,6 +67,7 @@ In Cloudflare aprire **Networking** > **Tunnels** > `pi-server` > **Routes** >
 | `tommasofrancescon.it` | `http://caddy:80` |
 | `cloud.tommasofrancescon.it` | `http://caddy:80`, [seguendo la procedura Nextcloud](public-sharing.md) |
 | `music.tommasofrancescon.it` | `http://caddy:80`, [solo condivisioni Navidrome](public-sharing.md#navidrome) |
+| `seerr.tommasofrancescon.it` | `http://caddy:80`, [login Seerr](#seerr) |
 | `penpot.tommasofrancescon.it` | `http://caddy:8089`, [dopo aver verificato inviti e SMTP](penpot.md#collaboratori-esterni) |
 
 Per un secondo sito aggiungere una route dopo aver impostato `SITE_2_DOMAIN`.
@@ -75,6 +76,38 @@ route del vecchio hostname dal tunnel e il relativo record DNS pubblico.
 Non pubblicare Homepage, Immich,
 Jellyfin, Pi-hole, Uptime Kuma, l'editor n8n o la chat n8n. Gli endpoint n8n
 restano raggiungibili esclusivamente tramite Tailscale.
+
+### Seerr
+
+Sul mini PC il dominio è definito da `SEERR_PUBLIC_DOMAIN=seerr.tommasofrancescon.it`
+nel file `.env`. Su una nuova installazione, completare prima il
+[setup privato](service-setup.md#seerr), quindi applicare il dominio con
+`docker compose up -d --no-deps caddy`. Il percorso privato su Tailscale
+`8457` resta disponibile anche senza DNS pubblico.
+
+Per attivare la pubblicazione, scegliere in **Networking → Tunnels** il tunnel
+che serve già `cloud.tommasofrancescon.it`. In **Routes → Add route → Published
+application** impostare i campi seguenti e premere **Save**.
+
+| Campo | Valore |
+| --- | --- |
+| Subdomain | `seerr` |
+| Domain | `tommasofrancescon.it` |
+| Path | lasciare vuoto |
+| Service | tipo `HTTP`, indirizzo `caddy:80` |
+| HTTP Host Header | lasciare vuoto per conservare l’hostname pubblico |
+
+La [dashboard crea il record DNS](https://developers.cloudflare.com/tunnel/concepts/routing/)
+quando si salva la [route](https://developers.cloudflare.com/cloudflare-one/networks/routes/add-routes/).
+Non serve un inoltro sul router. Il connettore raggiunge Caddy sulla rete
+Docker `tunnel-ingress`. Non indirizzare il tunnel a `localhost` o al downloader.
+
+Con Tailscale disattivato e una finestra privata, aprire
+`https://seerr.tommasofrancescon.it/login`, verificare l’accesso con un
+account ordinario e controllare la watchlist. Prima del login,
+`/api/v1/auth/me` deve rispondere `401`. Per sospendere l’accesso esterno
+rimuovere la sola route Seerr e verificare che il relativo record DNS sia
+stato rimosso.
 
 ## 4. Verificare il percorso pubblico
 

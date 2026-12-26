@@ -63,9 +63,12 @@ class NextcloudProxyTests(unittest.TestCase):
                            f"http://{{$NEXTCLOUD_PUBLIC_DOMAIN}}:{self.public_port} {{")
                   .replace("remote_ip 10.203.253.2", f"remote_ip {tunnel_peer}")
                   .replace("/data/security-access.jsonl", (self.workdir / "access.jsonl").as_posix())
+                  .replace("seerr:5055", f"127.0.0.1:{self.origin.server_port}")
+                  .replace("seerr-front:5055", f"127.0.0.1:{self.origin.server_port}")
                   .replace("nextcloud-origin:80", f"127.0.0.1:{self.origin.server_port}")
                   .replace("onlyoffice:80", f"127.0.0.1:{self.origin.server_port}"))
         env = dict(os.environ, SITE_1_DOMAIN="site.example.test:0", SITE_2_DOMAIN="site2.example.test:0",
+                   SEERR_PUBLIC_DOMAIN=f"seerr.example.test:{self.public_port}",
                    NAVIDROME_PUBLIC_DOMAIN="music.example.test:0", PENPOT_PUBLIC_DOMAIN="penpot.example.test",
                    NEXTCLOUD_PUBLIC_DOMAIN="cloud.example.test", NEXTCLOUD_PUBLIC_ENABLED=enabled)
         path = self.workdir / "Caddyfile"
@@ -128,8 +131,30 @@ class NextcloudProxyTests(unittest.TestCase):
         self.assertEqual(self.request("/office/healthcheck", **edge)[0], 404)
         self.assertEqual(self.request("/index.php/apps/onlyoffice/track", method="POST", **edge)[0], 404)
 
+    def test_seerr_requires_tunnel_and_strips_integration_credentials(self):
+        self.start_caddy("false")
+        host = "seerr.example.test"
+        self.assertEqual(self.request("/", Host=host)[0], 404)
+        edge = {"Host": host, "CF-Connecting-IP": "192.0.2.50"}
+        self.assertEqual(self.request("/webhook", method="POST", **edge)[0], 404)
+        status, headers, body = self.request("/api/v1/auth/me", **edge, **{
+            "X-Api-Key": "private", "X-Api-User": "1", "Cookie": "session=test",
+            "X-Forwarded-For": "192.0.2.123",
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Cache-Control"], "private, no-store")
+        self.assertEqual(headers["Cloudflare-CDN-Cache-Control"], "no-store")
+        sent = {key.lower(): value for key, value in json.loads(body)["headers"].items()}
+        self.assertNotIn("x-api-key", sent)
+        self.assertNotIn("x-api-user", sent)
+        self.assertEqual(sent["cookie"], "session=test")
+        self.assertEqual(sent["x-forwarded-for"], "192.0.2.50")
+        self.assertEqual(sent["x-forwarded-proto"], "https")
+
     def test_other_docker_peers_cannot_forge_the_tunnel_header(self):
         self.start_caddy("true", tunnel_peer="127.0.0.2")
+        self.assertEqual(self.request("/", Host="seerr.example.test",
+                                      **{"CF-Connecting-IP": "192.0.2.50"})[0], 404)
         edge = {"CF-Connecting-IP": "192.0.2.50"}
         self.assertEqual(self.request("/login", **edge)[0], 404)
         self.assertEqual(self.request("/office/web-apps/apps/api/documents/api.js", **edge)[0], 404)

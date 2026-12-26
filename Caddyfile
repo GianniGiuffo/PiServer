@@ -177,6 +177,45 @@ http://{$NEXTCLOUD_PUBLIC_DOMAIN} {
 	}
 }
 
+# Only cloudflared may reach the public Seerr origin. Keep the existing
+# session-checked TVDB lookup on seerr-front and the bridge webhook private.
+http://{$SEERR_PUBLIC_DOMAIN:seerr.invalid} {
+	import security_access_log
+	header {
+		>Cache-Control "private, no-store"
+		>Cloudflare-CDN-Cache-Control "no-store"
+		>Strict-Transport-Security "max-age=15552000"
+		-Server
+	}
+	@tunnel {
+		remote_ip 10.203.253.2
+		header_regexp CF-Connecting-IP ^[0-9A-Fa-f:.]+$
+	}
+	@unencrypted not header X-Forwarded-Proto https
+	@tvdb_lookup {
+		method GET
+		path_regexp ^/api/v1/service/sonarr/lookup/[0-9]+$
+	}
+	handle @tunnel {
+		redir @unencrypted https://{$SEERR_PUBLIC_DOMAIN:seerr.invalid}{uri} 308
+		request_header -X-Api-Key
+		request_header -X-Api-User
+		request_header -Forwarded
+		request_header -X-Real-IP
+		request_header -Cf-Access-Jwt-Assertion
+		respond /webhook 404
+		reverse_proxy @tvdb_lookup seerr-front:5055
+		reverse_proxy seerr:5055 {
+			header_up X-Forwarded-Proto https
+			header_up X-Forwarded-Port 443
+			header_up X-Forwarded-For {http.request.header.CF-Connecting-IP}
+		}
+	}
+	handle {
+		respond 404
+	}
+}
+
 # Navidrome has anonymous tokenized shares but no per-share password. Expose
 # only its public share handler; login, API and the normal UI stay Tailnet-only.
 http://{$NAVIDROME_PUBLIC_DOMAIN} {

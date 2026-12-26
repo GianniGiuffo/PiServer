@@ -14,7 +14,7 @@ class MediaDiscoveryStackTests(unittest.TestCase):
     def test_images_are_pinned_to_reviewed_stable_releases(self) -> None:
         env = self.read(".env.example")
         self.assertIn("JELLYFIN_IMAGE=jellyfin/jellyfin:12.2", env)
-        self.assertIn("SEERR_IMAGE=ghcr.io/seerr-team/seerr:v3.5.1", env)
+        self.assertIn("SEERR_IMAGE=ghcr.io/seerr-team/seerr:v3.5.2@", env)
         self.assertNotIn("SEERR_IMAGE=ghcr.io/seerr-team/seerr:latest", env)
 
     def test_seerr_is_persistent_hardened_and_loopback_only(self) -> None:
@@ -36,7 +36,7 @@ class MediaDiscoveryStackTests(unittest.TestCase):
         self.assertIn('${DATA_DIR}/seerr', backup)
         self.assertIn("JELLYFIN_FULL_BACKUP", backup)
 
-    def test_seerr_is_tailnet_only_and_shown_with_media(self) -> None:
+    def test_seerr_keeps_tailnet_access_and_is_shown_with_media(self) -> None:
         homepage = self.read("config/homepage/services.yaml")
         media = homepage.split("- Media:", 1)[1].split("- Musica:", 1)[0]
         self.assertIn("- Seerr:", media)
