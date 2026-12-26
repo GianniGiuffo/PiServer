@@ -25,6 +25,11 @@ $principal = [Security.Principal.WindowsPrincipal]::new($currentIdentity)
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw "Eseguire PowerShell come amministratore."
 }
+$existingConfig = Join-Path $env:ProgramData 'ssh\sshd_config'
+if ((Test-Path -LiteralPath $existingConfig) -and
+    (Select-String -LiteralPath $existingConfig -Pattern '^# PISERVER SHUTDOWN ONLY' -Quiet)) {
+    throw "Spegnimento gia migrato. Usare migrate-shutdown-user.ps1 per mantenere le restrizioni SSH."
+}
 
 $miniPcOctets = $MiniPcTailscaleIp.GetAddressBytes()
 if ($miniPcOctets.Length -ne 4 -or $miniPcOctets[0] -ne 100 -or

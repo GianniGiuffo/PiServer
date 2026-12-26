@@ -29,11 +29,11 @@ Il controller conserva soltanto stato operativo e non password Windows.
 1. L'utente apre la card `Gaming PC` di Homepage e preme **Accendi**.
 2. Il mini PC controlla le porte SSH e Sunshine sull'IPv4 Tailscale del fisso.
 3. Se il fisso è offline invia tre magic packet al broadcast della LAN.
-4. Windows esegue il login automatico dell'account `gaming`; Tailscale e
-   Sunshine partono come servizi.
+4. Tailscale in modalità non presidiata e Sunshine partono come servizi.
+   Windows rimane alla schermata di accesso.
 5. Il controller mostra **Pronto per Moonlight** quando la porta Sunshine
-   risponde.
-6. Una global prep command di Sunshine notifica al controller l'inizio e la
+   risponde. Da Moonlight aprire **Desktop** e accedere a Windows.
+6. Una global prep command opzionale di Sunshine notifica al controller l'inizio e la
    fine dello stream, esclusivamente per mostrare lo stato nella pagina.
 7. Lo spegnimento avviene soltanto quando l'utente preme **Spegni**. Il mini PC
    invia via SSH il solo verbo `shutdown`; un forced command sul PC rifiuta
@@ -102,7 +102,7 @@ Compilare almeno:
 GAMING_PC_MAC=00:11:22:33:44:55
 GAMING_PC_BROADCAST=192.168.1.255
 GAMING_PC_TAILSCALE_IP=100.x.y.z
-GAMING_PC_SSH_USER=gaming
+GAMING_PC_SSH_USER=20tom
 GAMING_ALLOWED_TAILSCALE_LOGINS=utente@example.com
 ```
 
@@ -152,25 +152,56 @@ controllo > Opzioni risparmio energia > Specifica comportamento pulsanti di
 alimentazione**. Applicare prima gli aggiornamenti dei driver Intel LAN
 distribuiti da MSI/Intel e testare nuovamente dopo ogni cambiamento.
 
-## 5. Account Windows e login automatico
+## 5. Accesso manuale da Moonlight
 
-Creare dalle Impostazioni un account locale chiamato `gaming`, assegnargli una
-password lunga e lasciarlo nel gruppo **Users**, non **Administrators**.
-Accedere almeno una volta come `gaming` affinché Windows crei il profilo, poi:
+Prima della prova associare il client e verificare **Run unattended** in
+Tailscale e l'avvio automatico di SunshineService. Tenere disponibile un
+accesso fisico per il primo riavvio. Da Windows, con il profilo personale,
+eseguire `windows\gaming\enable-manual-login.cmd` e confermare la richiesta UAC.
+Il comando disattiva Autologon per `gaming`, rimuove la password memorizzata
+per quell'accesso automatico e configura il watcher per il profilo corrente.
+Non cambia la password dell'account e non riavvia Windows.
 
-1. configurare Steam e gli altri launcher richiesti;
-2. disabilitare l'avvio automatico di software non necessario;
-3. installare gli aggiornamenti della RTX 2070 Super;
-4. eseguire [Microsoft Sysinternals Autologon](https://learn.microsoft.com/sysinternals/downloads/autologon)
-   come amministratore e registrare l'account locale `gaming`.
+Il watcher di questo PC si trova in `E:\Sunshine\SunshineTools`. Lo script
+di installazione verifica la copia conosciuta, salva un backup di
+`sunshine.conf` in `%LOCALAPPDATA%\PiServer\WindowWatcher` e rimuove da
+Sunshine la coppia Start/Stop del watcher. Si interrompe se trova altri
+comandi. Il monitor parte all'accesso tramite `HKCU\...\Run` con i diritti
+normali dell'utente. Ogni due secondi controlla se Sunshine nella stessa
+sessione usa le porte UDP video e audio 47998 e 48000. Avvia la copia locale
+di `PrimaryWindowWatcher.ps1` durante lo stream, anche se il client era già
+connesso al login. Dopo modifiche al file originale verificare il nuovo
+hash e reinstallare la copia. Per provare avvio e riconnessione su porte
+locali temporanee eseguire `tests\test-sunshine-watcher.ps1`.
 
-Autologon salva la password come segreto LSA, ma un amministratore locale può
-recuperarla. L'account deve quindi essere dedicato, standard e privo di dati
-personali.
+### Spegnimento con il profilo personale
 
-Non è necessario assegnare a `gaming` diritti di arresto o inserirlo negli
-amministratori: l'installer crea un'attività protetta eseguita come `SYSTEM` e
-concede all'account standard soltanto il permesso di avviarla.
+Il controller usa `20tom` e la chiave pubblica dedicata in
+`C:\ProgramData\ssh\piserver_shutdown_keys`. OpenSSH è riservato allo spegnimento.
+Accetta solo la chiave del mini PC dal suo IP Tailscale e impone
+`gaming-power.ps1` per ogni richiesta. Password SSH, terminale e inoltro
+sono disabilitati. La password Windows si inserisce solo in **Desktop**.
+
+Per ripetere la migrazione da un host già configurato con `gaming`, usare
+`windows\gaming\migrate-shutdown-user.ps1` da PowerShell amministratore con
+`-UserName 20tom`, `-ControllerIP` uguale all'IPv4 Tailscale del mini PC e
+`-PublicKey` uguale ai primi due campi di `id_ed25519.pub` tra virgolette.
+
+1. Usare `-Phase Stage` per mantenere entrambi gli utenti durante la prova.
+2. Sul mini PC, dalla directory `/etc/raspberry-server/gaming`, eseguire
+   `ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=known_hosts -i id_ed25519 20tom@IP_WINDOWS verify-only`.
+   Il messaggio atteso è `This key only permits the shutdown command.`
+3. Impostare `GAMING_PC_SSH_USER=20tom` in `gaming.env`, eseguire
+   `sudo systemctl restart gaming-pc-controller.service` e controllare
+   `curl -fsS http://127.0.0.1:8084/health`.
+4. Usare `-Phase Finalize` e ripetere la prova. Per `gaming` deve risultare
+   `Permission denied (publickey)`. Per `20tom` resta il rifiuto del comando.
+   Prima di cancellare il vecchio profilo provare anche un arresto reale
+   dopo aver salvato i documenti e verificato i dati da conservare.
+
+Per tornare alla configurazione precedente con `gaming` ancora disponibile,
+usare `-Phase Rollback` e ripristinare il nome utente in `gaming.env`, poi
+riavviare il controller. Il backup Windows è `sshd_config.before-manual-login`.
 
 ## 6. Installare e configurare Tailscale e Sunshine su Windows
 
@@ -194,7 +225,11 @@ uniche e impostare:
 
 Non installare Moonlight Internet Hosting Tool e non creare regole sul router.
 
-### Installare il canale ristretto di spegnimento
+### Installazione precedente del canale con utente standard
+
+Questa procedura riguarda solo la configurazione precedente con profilo
+standard `gaming` e `GAMING_PC_SSH_USER=gaming`. Su un PC già migrato usare
+la sezione [Spegnimento con il profilo personale](#spegnimento-con-il-profilo-personale).
 
 Sul PC Windows servono cinque file, provenienti da due sorgenti diverse:
 
@@ -732,17 +767,18 @@ Eseguire nell'ordine e correggere ogni punto prima di passare al successivo:
 1. **WoL locale:** arrestare Windows completamente, attendere che ventole e
    LED di attività siano spenti, aprire la pagina `8455` e premere Accendi.
 2. **Boot:** attendere fino a tre minuti; la pagina deve passare da `Accensione
-   in corso` a `Pronto per Moonlight` e Windows deve entrare automaticamente
-   nell'account `gaming`.
+   in corso` a `Pronto per Moonlight` e Windows deve attendere il login.
 3. **Pairing:** aggiungere in Moonlight l'IPv4 Tailscale del PC e completare il
    PIN dall'interfaccia locale di Sunshine.
-4. **Desktop:** avviare `Desktop`, controllare immagine, audio, latenza e tutti
-   i tasti dei Joy-Con prima di provare un gioco.
+4. **Desktop:** avviare `Desktop`, selezionare l'account personale e inserire
+   la password nella schermata Windows. Aprire una nuova finestra sul display
+   secondario e verificare che arrivi sul principale. Ripetere dopo avere
+   disconnesso e riconnesso il client.
 5. **Steam:** avviare Steam Big Picture e verificare che Windows veda un
    controller virtuale compatibile.
 6. **Monitor:** ripetere l'avvio con HDMI e DisplayPort nelle condizioni
    descritte nella sezione precedente.
-7. **Callback:** durante lo stream la pagina deve mostrare `Sessione Moonlight
+7. **Callback facoltativo:** se configurato, durante lo stream la pagina deve mostrare `Sessione Moonlight
    attiva`; dopo la chiusura deve tornare a `Spegnimento solo manuale`.
 8. **Nessun timer:** chiudere lo stream, attendere oltre 30 minuti e verificare
    che il PC resti acceso.
@@ -777,7 +813,7 @@ tailscale serve status
 | Tailscale Android mostra `DNS unavailable` | Verificare in **DNS > Global nameservers** che il resolver sia raggiungibile dalla Tailnet sia su UDP sia su TCP 53. Per isolare il problema usare in Moonlight l'IPv4 Tailscale del PC. Se il resolver Pi-hole pubblicato da Docker non risponde attraverso `tailscale0`, rimuoverlo dai nameserver globali e disattivare `Override DNS servers`: MagicDNS continua a risolvere i nodi Tailscale, mentre Internet usa il DNS della rete Wi-Fi o dell'hotspot. |
 | Immagine nera o monitor errato | Ripetere `dxgi-info.exe`, verificare `Output Name` e rifare il test EDID con il monitor HDMI. |
 | La pagina non mostra la sessione attiva | Eseguire manualmente `gaming-session.ps1 start`; controllare URL, token e accesso PC gaming → mini PC TCP `8455`. |
-| `Spegni` viene rifiutato | Rieseguire `install-gaming-host.ps1` come amministratore, verificare `sshd`, la host key fissata, il firewall SSH e l'attività `PiServer-Gaming-Shutdown`. |
+| `Spegni` viene rifiutato | Controllare utente in `gaming.env`, prova `verify-only`, servizio `sshd`, chiave host fissata, firewall e attività `PiServer-Gaming-Shutdown`. |
 
 Comandi utili sul PC Windows:
 

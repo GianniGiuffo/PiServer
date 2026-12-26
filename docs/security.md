@@ -283,9 +283,11 @@ Il magic packet contiene soltanto il MAC fisso configurato e viene inviato al
 broadcast LAN fisso. Lo spegnimento usa una chiave Ed25519 dedicata, host key
 verificata fuori banda, IP Tailscale del mini PC come unica sorgente e un
 forced command Windows che rifiuta shell, SFTP e comandi diversi da
-`shutdown`. Il forced command può soltanto avviare un'attività Task Scheduler
-predefinita, eseguita come `SYSTEM`; non può cambiarne programma o argomenti.
-L'account `gaming` resta non amministratore.
+`shutdown`. Lo script avvia un'attività Task Scheduler predefinita come
+`SYSTEM`. L'identità SSH `20tom` è amministrativa. Il vincolo di sicurezza
+dipende dal comando imposto da OpenSSH, dalla protezione dello script e dal
+file di chiavi dedicato. Password SSH, terminale e inoltro sono disabilitati.
+L'utente `gaming` è escluso da SSH.
 
 Sunshine e OpenSSH sul PC Windows accettano soltanto sorgenti Tailnet tramite
 Windows Firewall; UPnP resta disabilitato. Il token condiviso con i callback
