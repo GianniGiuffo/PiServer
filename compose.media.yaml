@@ -582,6 +582,8 @@ services:
         required: false
     environment:
       SEERR_URL: http://seerr:5055
+      SEERR_TOMMASO_USER_ID: ${SEERR_TOMMASO_USER_ID:-}
+      SEERR_BRIDGE_MIN_REQUEST_ID: ${SEERR_BRIDGE_MIN_REQUEST_ID:-}
       STREAMINGCOMMUNITY_URL: http://streamingcommunity:8000
       RADARR_URL: http://radarr:7878
       SONARR_URL: http://sonarr:8989

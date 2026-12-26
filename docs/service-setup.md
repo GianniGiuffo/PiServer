@@ -280,14 +280,14 @@ Il mini PC eseguiva già [Seerr 3.5.2](https://github.com/seerr-team/seerr/relea
 Il downloader e il bridge sono passati da 2.9.1 a
 [2.10.1](https://github.com/EdoardoFiore/StreamingCommunity-downloader/releases/tag/v2.10.1)
 con la stessa immagine della [PR #123](https://github.com/GianniGiuffo/PiServer/pull/123).
-I tag e i digest sono in `.env.example`. La logica del bridge è invariata.
+I tag e i digest sono in `.env.example`.
 
 A servizi fermi sono stati trasferiti da admin a Tommaso 24 film, 7 serie
 e 13 richieste Seerr. Il confronto con il backup ha confermato tutti gli ID
 e gli stati delle richieste. Credenziali, permessi, sessioni e autore delle
-approvazioni sono rimasti invariati. Il bridge elabora ancora le nuove
-richieste dei soli account admin e NormalUser. Trasferire lo storico a
-Tommaso non abilita l’elaborazione delle sue nuove richieste.
+approvazioni sono rimasti invariati durante la migrazione. Le
+[regole per le nuove richieste](#approvazioni-in-seerr) sono state configurate
+separatamente.
 
 I 10 test del bridge sono passati senza rete. Dopo il riavvio, i tre database
 SQLite hanno superato il controllo di integrità. Il downloader conserva 79
@@ -315,12 +315,10 @@ Le interfacce sono disponibili esclusivamente sulla Tailnet:
 | Prowlarr | `https://TAILSCALE_FQDN:8460/` |
 | qBittorrent | `https://TAILSCALE_FQDN:8461/` |
 
-Per le richieste Seerr dell'admin collegato a Jellyfin e dell'utente locale
-`NormalUser`, la catena è Seerr → StreamingCommunity → Radarr/Sonarr per i
-titoli assenti, gli episodi mancanti o i download falliti. Gli Arr sono
-configurati nel bridge, non in Seerr.
-Tutti i
-container che manipolano file usano lo stesso percorso interno `/data`:
+Per le [richieste autorizzate](#approvazioni-in-seerr), il bridge prova prima
+StreamingCommunity e usa Radarr/Sonarr per titoli assenti, episodi mancanti o
+download falliti. Radarr e Sonarr sono configurati solo nel bridge.
+Tutti i container che manipolano file usano lo stesso percorso interno `/data`:
 Radarr importa in `/data/Films`, Sonarr in `/data/Series` e qBittorrent usa
 `/data/.arr-downloads/{complete,incomplete}`. Jellyfin indicizza già le due
 librerie finali.
@@ -362,17 +360,45 @@ Restic. I video e i segmenti temporanei risiedono in `/srv/media/downloads` e
 sono esclusi dal backup di configurazione.
 
 Usare il pannello esclusivamente per contenuti che si è autorizzati a
-scaricare. L'immagine upstream usa un tag `latest` mobile: aggiornarla soltanto
-dopo un backup tramite `scripts/update-images.sh media`.
+scaricare. Downloader e bridge condividono `STREAMINGCOMMUNITY_IMAGE`.
+Prima di aggiornarli, effettuare un backup, verificare i test del bridge
+e fissare insieme il tag e il digest della nuova release.
+
+### Approvazioni in Seerr
+
+Con l’account Jellyfin **Tommaso**, aprire **Richieste → In attesa** in Seerr.
+Scegliere **Approva** o **Rifiuta**. Il bridge ricontrolla lo stato e l’autore
+dell’approvazione nel database anche quando riceve un webhook.
+
+| Richiedente | Regola sul mini PC |
+| --- | --- |
+| admin | Automatico dalla richiesta #4, come prima |
+| Tommaso | Automatico dalla #18, senza riprendere la #1 trasferita da admin |
+| NormalUser | Escluso dal bridge anche dopo approvazione in Seerr. L’account resta attivo |
+| Altri utenti | Dalla #18, solo richieste approvate da Tommaso o admin. In attesa, rifiutate e autoapprovate da altri utenti restano escluse |
+
+In Seerr 3.5.2 assegnare a Tommaso **Request** e **Manage Requests**
+(`32 + 16 = 48`). Il secondo permesso consente la gestione delle richieste
+altrui e approva automaticamente le proprie. Non serve il ruolo Admin.
+Lasciare ai nuovi utenti il solo permesso predefinito **Request** (`32`).
+Le regole riguardano le richieste di film e serie supportate, non la watchlist.
+Una corrispondenza incerta può ancora richiedere verifica nel downloader.
+
+Nel file `.env` del mini PC impostare una volta `SEERR_TOMMASO_USER_ID=3`
+e `SEERR_BRIDGE_MIN_REQUEST_ID=18`. Su una nuova installazione usare l’ID
+Seerr del profilo Jellyfin Tommaso e il prossimo ID di `media_request`
+(`SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name='media_request'),0)+1`).
+Non ricalcolare la soglia ai riavvii. Nel file privato del bridge
+`SEERR_REQUEST_USER_ID` identifica ancora NormalUser, ora escluso.
+`SEERR_ADMIN_MIN_REQUEST_ID` resta la soglia separata per admin.
+Il bridge verifica le identità all’avvio. Dopo una modifica, ricrearlo con
+`docker compose -f compose.yaml -f compose.media.yaml up -d --no-deps --force-recreate --wait seerr-streamingcommunity-bridge`.
 
 ### Priorità per le richieste Seerr
 
-Seerr autoapprova le richieste dell'admin e le invia immediatamente agli Arr:
-un webhook non può precedere quell'invio. In modalità priorità Seerr non ha
-server Arr configurati; il bridge riceve il webhook e ricontrolla il database
-ogni dieci secondi. Prende in carico le richieste dell'admin e di `NormalUser`
-senza cambiare utenti, permessi o collegamento Jellyfin. Il bridge conserva lo
-stato su disco e scrive il fallback direttamente nelle API Arr reali.
+Lasciare vuote le liste Radarr e Sonarr in Seerr per evitare invii diretti
+prima del webhook. Il bridge ricontrolla il database ogni dieci secondi,
+salva lo stato su disco e usa le API degli Arr per il fallback.
 
 Un TMDB ID uguale, oppure titolo e anno esatti e univoci, costituisce una
 corrispondenza certa. Le corrispondenze dubbie restano **In attesa** nel

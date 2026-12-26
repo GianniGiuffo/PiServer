@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Give StreamingCommunity first refusal on Seerr requests from two real users.
+"""Give StreamingCommunity first refusal on authorized Seerr requests.
 
 Seerr has no configured Arr services in priority mode. Its admin requests are
 already approved at insertion, so a webhook cannot stop Seerr's Arr subscriber.
@@ -34,6 +34,18 @@ SUCCESS = {"completed", "available"}
 FAILURE = {"failed", "denied", "cancelled"}
 ACTIVE = {"matching", "running", "review", "fallback_prepare",
           "fallback_command_intent"}
+
+
+# Apply the same rule to the poll, the atomic claim, and resumed jobs.
+# Seerr records the approver in modifiedById. Status 5 is only for resuming
+# work already claimed by this bridge, never for discovering new requests.
+ROUTABLE = """(
+    (requestedById = :admin AND id >= :admin_start)
+    OR (id >= :start AND requestedById NOT IN (:admin, :disabled) AND (
+        requestedById = :tommaso
+        OR (status IN (2, 5) AND modifiedById IN (:tommaso, :admin))
+    ))
+)"""
 
 
 def required(name: str) -> str:
@@ -107,9 +119,14 @@ class Bridge:
     def __init__(self) -> None:
         self.seerr_url = required("SEERR_URL").rstrip("/")
         self.sc_url = required("STREAMINGCOMMUNITY_URL").rstrip("/")
-        self.normal_id = int(required("SEERR_REQUEST_USER_ID"))
-        self.admin_id = int(required("SEERR_ADMIN_USER_ID"))
-        self.admin_min_request_id = int(required("SEERR_ADMIN_MIN_REQUEST_ID"))
+        self.routing = {
+            "admin": int(required("SEERR_ADMIN_USER_ID")),
+            "admin_start": int(required("SEERR_ADMIN_MIN_REQUEST_ID")),
+            # Existing private configuration binds this ID to NormalUser.
+            "disabled": int(required("SEERR_REQUEST_USER_ID")),
+            "tommaso": int(required("SEERR_TOMMASO_USER_ID")),
+            "start": int(required("SEERR_BRIDGE_MIN_REQUEST_ID")),
+        }
         self.seerr_key = required("SEERR_API_KEY")
         self.jellyfin_token = required("BRIDGE_JELLYFIN_TOKEN")
         self.webhook_token = required("BRIDGE_WEBHOOK_TOKEN")
@@ -133,13 +150,25 @@ class Bridge:
         self.seerr_db.execute("PRAGMA busy_timeout=10000")
         columns = {row[1] for row in self.seerr_db.execute(
             "PRAGMA table_info(media_request)")}
-        if not {"id", "status", "requestedById", "type"} <= columns:
+        if not {"id", "status", "requestedById", "modifiedById", "type"} <= columns:
             raise RuntimeError("Unsupported Seerr media_request schema")
+        self.check_routing()
         self.seerr = requests.Session()
         self.seerr.headers["X-Api-Key"] = self.seerr_key
         self.sc = requests.Session()
         self.csrf = ""
         self.assert_arr_disconnected()
+
+    def check_routing(self) -> None:
+        identities = self.seerr_db.execute("""
+            SELECT count(*) FROM user WHERE
+              (id=:admin AND id=1) OR
+              (id=:tommaso AND jellyfinUsername='Tommaso' COLLATE NOCASE
+               AND jellyfinUserId IS NOT NULL) OR
+              (id=:disabled AND username='NormalUser')
+        """, self.routing).fetchone()[0]
+        if identities != 3 or min(self.routing.values()) <= 0:
+            raise RuntimeError("Check Seerr user IDs and request cutoffs")
 
     def assert_arr_disconnected(self) -> None:
         settings = json.loads(self.settings_path.read_text(encoding="utf-8"))
@@ -200,24 +229,26 @@ class Bridge:
     def hold_seerr(self, request_id: int, user_id: int) -> bool:
         """Guarded status claim; SQLite bypasses Seerr's Arr subscriber."""
         with self.seerr_db:
-            changed = self.seerr_db.execute("""UPDATE media_request
+            changed = self.seerr_db.execute(f"""UPDATE media_request
                 SET status=5, updatedAt=CURRENT_TIMESTAMP
-                WHERE id=? AND status IN (1,2) AND requestedById=?""",
-                (request_id, user_id)).rowcount
+                WHERE id=:rid AND requestedById=:uid AND status IN (1,2)
+                AND {ROUTABLE}""", dict(self.routing, rid=request_id, uid=user_id)).rowcount
         if changed:
             LOG.info("Seerr request %s reserved", request_id)
             return True
-        row = self.seerr_db.execute(
-            "SELECT status,requestedById FROM media_request WHERE id=?",
-            (request_id,)).fetchone()
-        return row == (5, user_id)
+        return self.can_route(request_id, user_id, claimed=True)
+
+    def can_route(self, request_id: int, user_id: int, *, claimed: bool) -> bool:
+        status = "status=5" if claimed else "status IN (1,2)"
+        return self.seerr_db.execute(f"""
+            SELECT 1 FROM media_request WHERE id=:rid AND requestedById=:uid
+            AND {status} AND {ROUTABLE}""",
+            dict(self.routing, rid=request_id, uid=user_id)).fetchone() is not None
 
     def new_ids(self) -> list[int]:
-        rows = self.seerr_db.execute("""
-            SELECT id FROM media_request WHERE status IN (1,2)
-              AND (requestedById=? OR (requestedById=? AND id>=?))
-            ORDER BY id""", (self.normal_id, self.admin_id,
-                              self.admin_min_request_id)).fetchall()
+        rows = self.seerr_db.execute(f"""
+            SELECT id FROM media_request WHERE status IN (1,2) AND {ROUTABLE}
+            ORDER BY id""", self.routing).fetchall()
         return [row[0] for row in rows if self.work(row[0]) is None]
 
     def sc_candidates(self, names: list[str], media_type: str) -> list[dict]:
@@ -329,14 +360,14 @@ class Bridge:
 
     def start_request(self, request: dict) -> None:
         request_id = int(request["id"])
+        requester = int(request["requestedBy"]["id"])
+        if not self.can_route(request_id, requester, claimed=False):
+            return
         media_type = request.get("type") or request["media"].get("mediaType")
         if media_type not in ("movie", "tv") or request.get("is4k"):
             self.save(request_id, "needs_attention", media_type or "unknown",
                       context={"reason": "unsupported type or 4K"})
             LOG.warning("Request %s needs operator review (type/4K)", request_id)
-            return
-        requester = int(request["requestedBy"]["id"])
-        if requester not in (self.admin_id, self.normal_id):
             return
         context = {"requester": requester, "tmdb_id": int(request["media"]["tmdbId"])}
         self.save(request_id, "matching", media_type, context=context)
@@ -520,6 +551,9 @@ class Bridge:
                 elif state in ("running", "review"):
                     self.monitor_sc(request_id, media_type, ids, context)
                 elif state == "fallback_prepare":
+                    if not self.can_route(request_id, int(context["requester"]), claimed=True):
+                        self.save(request_id, "needs_attention", media_type, ids, context)
+                        continue
                     self.dispatch_fallback(request_id, media_type, ids, context)
                 elif state == "fallback_command_intent":
                     self.reconcile_command(request_id, media_type, ids, context)
