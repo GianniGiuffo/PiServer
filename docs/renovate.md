@@ -1,12 +1,13 @@
 # Renovate sul Raspberry, proposte per il mini-PC
 
 Renovate OSS CLI di Mend gira in un container arm64 sul Raspberry Pi 4
-`rack-pi`. Legge soltanto le immagini del mini-PC in `.env.example` su
+`rack-pi`. Legge le immagini del mini-PC e il tag di Simpastil in `.env.example` su
 `GianniGiuffo/PiServer:master`. Propone aggiornamenti con commit sui branch
 `renovate/*` e PR verso `master`. Non approva e non fa merge. Non accede
 al mini-PC, al socket Docker, alle chiavi SSH o ai file `.env` dei servizi.
 
-**Il merge della PR non aggiorna i servizi.** Le versioni di produzione sono
+**Il merge della PR non aggiorna i servizi.** Simpastil segue la
+[procedura dedicata](simpastil.md#aggiornamenti). Le altre versioni sono
 nel `.env` locale non versionato: riportare manualmente solo le variabili
 approvate dopo la revisione, quindi eseguire backup, pull e ricreazione.
 Renovate confronta il riferimento in Git; se produzione diverge da
@@ -17,6 +18,10 @@ di interpretare le notifiche come aggiornamenti della produzione.
 
 - Tutti i servizi nei tre Compose del mini-PC sono rilevati; i servizi
   esclusivi del Raspberry e le dipendenze dei moduli locali sono fuori scope.
+- Per Simpastil la regex su `SIMPASTIL_RELEASE` usa il datasource
+  [github-releases](https://docs.renovatebot.com/modules/datasource/github-releases/)
+  per `LucaPisl/simpastil`. Il tag determina i sorgenti di API e backup e il
+  Compose con il digest PostgreSQL. Il deploy resta manuale e separato.
 - Le due istanze Actual Budget condividono `ACTUAL_BUDGET_IMAGE` in `.env.example` e ricevono una sola proposta.
   Per aggiornare il container dopo la revisione della PR, seguire la
   [procedura di aggiornamento](actual-budget.md#aggiornamenti).
@@ -79,17 +84,10 @@ messaggi iniziano con `Origine: rack-pi` e `Renovate Â· mini-pc`.
 
 ## Installazione e prima verifica
 
-La preparazione del 7 ottobre 2026 ha installato una copia separata in
-`/opt/rack-pi-renovate`, senza modificare il checkout di produzione
-`/opt/raspberry-server`. Le unità fanno riferimento a questa copia e il timer
-resta disabilitato finché credenziali e dry run non sono verificati. Per questa
-installazione usare `/opt/rack-pi-renovate` nei comandi qui sotto. La copia non
-esegue pull automatici: dopo un merge della configurazione, aggiornare
-manualmente anche i file del runner e della politica in questa directory.
-
-I comandi seguenti descrivono invece l'installazione riproducibile dalla repo
-principale, dopo il merge; reinstallando le unità da lì il loro percorso
-punterà alla copia sotto `/opt/raspberry-server`.
+Su `rack-pi`, `rack-renovate.service` esegue il runner del checkout
+`/opt/raspberry-server`. Dopo una modifica della politica su master basta
+aggiornare quel checkout prima della prossima esecuzione. Verificare il
+percorso con `systemctl cat rack-renovate.service`.
 
 Dopo aver revisionato e portato queste modifiche su `master`, sul Raspberry:
 

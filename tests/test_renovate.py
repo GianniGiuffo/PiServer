@@ -61,6 +61,16 @@ class RenovateTests(unittest.TestCase):
             self.assertEqual(response["open_prs"], 2)
             self.assertNotIn("SECRET", json.dumps(response))
 
+    def test_simpastil_release_tracks_upstream(self):
+        managers = json.loads((ROOT / "renovate.json").read_text(encoding="utf-8"))["customManagers"]
+        manager = next(m for m in managers if m.get("depNameTemplate") == "LucaPisl/simpastil")
+        self.assertEqual(manager["datasourceTemplate"], "github-releases")
+        source = (ROOT / ".env.example").read_text(encoding="utf-8")
+        pattern = manager["matchStrings"][0].replace("(?<currentValue>", "(?P<currentValue>")
+        versions = re.findall(pattern, source)
+        self.assertEqual(len(versions), 1)
+        self.assertIn(f"SIMPASTIL_RELEASE={versions[0]}", source.splitlines())
+
     def test_manager_covers_every_minipc_image_and_existing_digests(self):
         config = json.loads((ROOT / "renovate.json").read_text(encoding="utf-8"))
         source = (ROOT / ".env.example").read_text(encoding="utf-8")

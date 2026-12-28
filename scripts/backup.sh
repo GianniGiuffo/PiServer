@@ -128,12 +128,16 @@ STIRLING_STOPPED=false
 PENPOT_RESUME=false
 PENPOT_STAGED=false
 ACTUAL_STAGE=
+SIMPASTIL_STAGE=
 PENPOT_STAGE=${STAGING_DIR}/penpot
 BACKUP_COMPLETED=false
 
 cleanup() {
   local exit_status=$?
   local media_can_restart=true
+  if [[ -n ${SIMPASTIL_STAGE} ]]; then
+    rm -rf -- "${SIMPASTIL_STAGE}" || echo "WARNING: failed to clean Simpastil staging." >&2
+  fi
   if [[ -n ${ACTUAL_STAGE} ]]; then
     rm -rf -- "${ACTUAL_STAGE}" || echo "WARNING: failed to clean Actual staging." >&2
   fi
@@ -255,6 +259,12 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
+
+# Fail before pausing other services if the installed sync server cannot be saved.
+if [[ -d ${REPO_DIR}/data/simpastil ]]; then
+  SIMPASTIL_STAGE=$(mktemp -d "${STAGING_DIR}/simpastil.XXXXXXXX")
+  bash "${SCRIPT_DIR}/stage-simpastil.sh" "${SIMPASTIL_STAGE}"
+fi
 
 # STAGING_DIR is already included in BACKUP_PATHS. Use a private, fresh copy.
 ACTUAL_STAGE=$(mktemp -d "${STAGING_DIR}/actual.XXXXXXXX")

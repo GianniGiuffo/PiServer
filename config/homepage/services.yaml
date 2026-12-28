@@ -92,6 +92,12 @@
         description: DNS LAN e Tailnet
         server: local
         container: raspberry-server-pihole-1
+    - Simpastil:
+        icon: mdi-pill
+        href: https://{{HOMEPAGE_VAR_TAILSCALE_FQDN}}:8473/
+        description: Farmaci e terapie
+        server: local
+        container: simpastil-api-1
     - Area privata:
         icon: mdi-lock
         href: https://{{HOMEPAGE_VAR_TAILSCALE_FQDN}}:8443/

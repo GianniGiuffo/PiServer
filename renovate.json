@@ -37,9 +37,22 @@
       "datasourceTemplate": "docker",
       "versioningTemplate": "docker",
       "autoReplaceStringTemplate": "{{{indentation}}}{{{depType}}}={{{depName}}}:{{{newValue}}}{{#if newDigest}}@{{{newDigest}}}{{/if}}"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.env\\.example$/"],
+      "matchStrings": ["(?:^|\\r?\\n)SIMPASTIL_RELEASE=(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)"],
+      "depNameTemplate": "LucaPisl/simpastil",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "semver"
     }
   ],
   "packageRules": [
+    {
+      "matchPackageNames": ["LucaPisl/simpastil"],
+      "pinDigests": false,
+      "prBodyNotes": ["Simpastil si compila dal tag GitHub. Verificare backup, migrazioni e compatibilità Android, poi seguire docs/simpastil.md per aggiornare il progetto separato."]
+    },
     {
       "matchDepTypes": ["PENPOT_FRONTEND_IMAGE", "PENPOT_BACKEND_IMAGE", "PENPOT_EXPORTER_IMAGE"],
       "groupName": "Penpot",

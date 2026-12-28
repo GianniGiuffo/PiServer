@@ -1,0 +1,5 @@
+# Applied after upstream's host-proxy override. No SMTP account on the mini PC.
+services:
+  outbox:
+    profiles: [smtp]
+    restart: "on-failure:5"

@@ -14,6 +14,8 @@ Ogni notte `scripts/backup.sh` crea uno snapshot Restic cifrato contenente:
 - `.env`;
 - configurazioni reali dei siti e `backup.env`;
 - directory completa di Vaultwarden;
+- [Simpastil](simpastil.md#backup-e-ripristino), dump PostgreSQL a caldo,
+  manifest, permessi, chiavi e configurazione in `STAGING_DIR/simpastil.XXXXXXXX`;
 - entrambe le istanze [Actual Budget](actual-budget.md#backup-e-ripristino),
   copiate a turno a servizio fermo nella directory di staging prima del
   trasferimento, con riavvio immediato delle istanze attive;

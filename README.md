@@ -38,6 +38,7 @@ soltanto dopo la scelta dell'hardware.
 | Stirling PDF | solo Tailnet, porta 8463, login amministratore | config su SSD + Restic, OCR italiano/inglese |
 | ONLYOFFICE Docs | Tailnet 8464 + risorse browser dell'editor su `cloud…/office/` | config su SSD + Restic, connettore nel DB Nextcloud |
 | Penpot | Tailnet 8470 + sottodominio via Cloudflare Tunnel, account su invito | PostgreSQL e asset su SSD + Restic |
+| [Simpastil](docs/simpastil.md) | solo Tailnet 8473, console e sincronizzazione Android | PostgreSQL, chiavi e configurazione in Restic |
 | Actual Budget | solo Tailnet, Conto Tommaso 8471 e Conto Chiara 8472, password separate | bilanci e database su SSD + Restic, [registro degli accessi](docs/actual-budget.md#registro-degli-accessi) per 30 giorni |
 | Jellyfin | HTTPS pubblico via Caddy con [limite per IP](docs/direct-access.md#jellyfin-su-https), Tailnet `8446` per amministrazione | config su SSD, media su `/srv/media` |
 | Kapowarr | solo Tailnet, porta 8466 | DB su SSD, fumetti in `/srv/media/Comics`, libreria Jellyfin **Fumetti** |
@@ -176,6 +177,7 @@ e la [guida al backup e ripristino](docs/backup-and-restore.md).
 - [Raspberry rack-pi, DNS secondario e backup remoto](docs/rack-pi.md)
 - [Renovate, PR degli aggiornamenti e notifiche Telegram](docs/renovate.md)
 - [Penpot sul mini PC, collaborazione esterna e ripristino](docs/penpot.md)
+- [Simpastil, primo accesso e ripristino](docs/simpastil.md)
 - [Actual Budget sul mini PC](docs/actual-budget.md)
 - [Accesso remoto e sicurezza](docs/security.md)
 - [PairDrop, Jellyfin e AlterSend sul mini PC](docs/direct-access.md)

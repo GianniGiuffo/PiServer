@@ -10,6 +10,7 @@ dell'indagine sui log, i nuovi access log Caddy e la restrizione NFS a Tailscale
 | --- | --- | --- |
 | Sito | Cloudflare Tunnel → Caddy | sì |
 | Vaultwarden | Tailscale Serve `8469` → loopback `8080` | no |
+| [Simpastil](simpastil.md) | Tailscale Serve `8473` → `127.0.0.1:34857`, PostgreSQL solo sulla rete Docker del progetto | no |
 | Actual Budget | Tailscale Serve `8471` → `127.0.0.1:5006` (Tommaso) e `8472` → `127.0.0.1:5007` (Chiara), password distinte e [registro degli accessi](actual-budget.md#registro-degli-accessi) per 30 giorni | no |
 | webhook e chat n8n | Tailscale Serve `8449` | no |
 | Homepage | Tailscale Serve `443` | no |
