@@ -23,6 +23,27 @@ chiave monouso in **Keys** e usare `https://<TAILSCALE_FQDN>:8473` come server.
 Il profilo `smtp` è disattivato. Senza posta si usano chiavi e link manuali
 per il recupero. Nella v1.3.0 il worker senza SMTP si riavviava di continuo.
 
+## Ledger e sincronizzazione
+
+Sul mini PC il Medication Ledger è attivo dal 29 dicembre 2026. La nuova
+installazione predefinita lo lascia inattivo. Il passaggio è irreversibile.
+Al ripristino usare uno snapshot con Ledger attivo e verificare che
+`GET /api/v1/capabilities` restituisca `medicationLedgerActive: true` e
+`recordedMiss: true`. Non ripetere l'attivazione su un database già migrato.
+Vedere i [limiti del ripristino e della compatibilità](https://github.com/LucaPisl/simpastil/blob/v1.3.0/DEPLOYMENT.md#appendix-medication-ledger-activation).
+
+Sul telefono con Tailscale connesso premere **Settings → Sync → Sync now**.
+Le scorte iniziali possono precedere le cancellazioni in coda. Verificare
+**Synced** e, in **Fix sync problems → Copy diagnostics**, controllare che
+`Unsent changes` e `awaitingLedger` siano entrambi a zero. Verificare anche
+**Record missed doses** nelle impostazioni dei promemoria.
+
+Due snapshot locali aggiuntivi, con tag `pre-ledger` e `post-ledger`, si trovano
+nel repository Restic `data/simpastil/backups/restic-ledger` con password in
+`data/simpastil/secret/restic-ledger-password`. Per recuperare lo stato
+successivo al passaggio scegliere `post-ledger`. Il backup notturno sul
+Raspberry prosegue separatamente.
+
 ## Installazione da zero
 
 Sul mini PC, come utente Docker e operatore Tailscale con Homepage già
