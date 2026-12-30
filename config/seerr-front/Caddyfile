@@ -4,6 +4,24 @@
 }
 
 :5055 {
+    request_header -X-Seerr-Document
+    @pages {
+        method GET
+        header Accept *text/html*
+        not path /api/* /_next/* /webhook /seerr-bridge/*
+    }
+    handle @pages {
+        reverse_proxy seerr-streamingcommunity-bridge:8765 seerr:5055 {
+            lb_policy first
+            fail_duration 10s
+            lb_try_duration 2s
+            header_up X-Seerr-Document 1
+            header_up X-Forwarded-Proto https
+        }
+    }
+    handle /seerr-bridge/* {
+        reverse_proxy seerr-streamingcommunity-bridge:8765
+    }
     # Seerr's TVDB selection modal requires this endpoint even when no Sonarr
     # server is configured in Seerr. The bridge returns real Sonarr lookup IDs.
     @tvdb_lookup path /api/v1/service/sonarr/lookup/*

@@ -527,6 +527,7 @@ services:
 
   streamingcommunity:
     image: ${STREAMINGCOMMUNITY_IMAGE:?Set STREAMINGCOMMUNITY_IMAGE in .env}
+    command: ["python", "-m", "uvicorn", "seerr_downloader:app", "--host", "0.0.0.0", "--port", "8000"]
     restart: on-failure:5
     mem_limit: 1536m
     cpus: 2.5
@@ -536,6 +537,7 @@ services:
       VIDEOS_DIR: /app/videos
       TMP_DIR: /app/tmp
       DB_FILE: /app/config/panel.db
+      SEERR_SERVICE_ACCOUNT_ID: ${SEERR_SERVICE_ACCOUNT_ID:-2}
       DATA_FILE: /app/config/data.json
       SCHEDULE_FILE: /app/config/schedule.json
       AUTH_ENABLED: "1"
@@ -544,6 +546,7 @@ services:
       # Requests arrive only through the host-controlled Tailscale proxy.
       TRUST_PROXY_HEADERS: "1"
     volumes:
+      - ./scripts/seerr_downloader.py:/app/seerr_downloader.py:ro
       - ${DATA_DIR:?Set DATA_DIR in .env}/streamingcommunity:/app/config
       - ${MEDIA_DIR:?Set MEDIA_DIR in .env}/downloads:/app/videos
       - ${MEDIA_DIR:?Set MEDIA_DIR in .env}/downloads/.tmp:/app/tmp
@@ -597,6 +600,9 @@ services:
       - ./scripts/seerr-streamingcommunity-bridge.py:/app/bridge/bridge.py:ro
       - ./scripts/seerr_arr_fallback.py:/app/bridge/seerr_arr_fallback.py:ro
       - ./scripts/seerr_tracking.py:/app/bridge/seerr_tracking.py:ro
+      - ./scripts/seerr_decisions.py:/app/bridge/seerr_decisions.py:ro
+      - ./scripts/seerr_requests_ui.py:/app/bridge/seerr_requests_ui.py:ro
+      - ./config/seerr-front/requests.js:/app/bridge/requests.js:ro
       - ${DATA_DIR:?Set DATA_DIR in .env}/seerr-streamingcommunity-bridge:/state
       - ${DATA_DIR:?Set DATA_DIR in .env}/seerr/db:/seerr-db
       - ${DATA_DIR:?Set DATA_DIR in .env}/seerr:/seerr-settings:ro

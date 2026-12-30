@@ -196,6 +196,11 @@ http://{$SEERR_PUBLIC_DOMAIN:seerr.invalid} {
 		method GET
 		path_regexp ^/api/v1/service/sonarr/lookup/[0-9]+$
 	}
+	@seerr_pages {
+		method GET
+		header Accept *text/html*
+		not path /api/* /_next/* /webhook /seerr-bridge/*
+	}
 	handle @tunnel {
 		redir @unencrypted https://{$SEERR_PUBLIC_DOMAIN:seerr.invalid}{uri} 308
 		request_header -X-Api-Key
@@ -204,6 +209,11 @@ http://{$SEERR_PUBLIC_DOMAIN:seerr.invalid} {
 		request_header -X-Real-IP
 		request_header -Cf-Access-Jwt-Assertion
 		respond /webhook 404
+		reverse_proxy /seerr-bridge/* seerr-front:5055
+		reverse_proxy @seerr_pages seerr-front:5055 {
+			header_up X-Forwarded-Proto https
+			header_up X-Forwarded-For {http.request.header.CF-Connecting-IP}
+		}
 		reverse_proxy @tvdb_lookup seerr-front:5055
 		reverse_proxy seerr:5055 {
 			header_up X-Forwarded-Proto https

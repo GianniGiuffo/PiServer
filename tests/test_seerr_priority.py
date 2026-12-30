@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sqlite3
 import sys
 import unittest
@@ -30,21 +31,28 @@ class RequestPolicyTests(unittest.TestCase):
             INSERT INTO user VALUES (1,NULL,'admin','a'), (2,'NormalUser',NULL,NULL),
                                     (3,NULL,'Tommaso','b'), (4,'Other',NULL,NULL);
             CREATE TABLE media_request(id INTEGER PRIMARY KEY, requestedById INTEGER,
-                                       status INTEGER, modifiedById INTEGER, updatedAt);
+                                       status INTEGER, modifiedById INTEGER, updatedAt,
+                                       type DEFAULT 'movie',is4k DEFAULT 0,mediaId DEFAULT 11);
+            CREATE TABLE media(id,tmdbId);
+            INSERT INTO media VALUES(11,123);
+            CREATE TABLE season_request(requestId,seasonNumber,status);
+            UPDATE user SET jellyfinUserId=printf('%032d',id);
         """)
         self.bridge.db = sqlite3.connect(":memory:")
         self.addCleanup(self.bridge.db.close)
         self.bridge.db.execute("""CREATE TABLE work(seerr_id INTEGER PRIMARY KEY, state,
             media_type, sc_ids, missing, updated_at, context)""")
+        self.bridge.db.execute("CREATE TABLE decisions(seerr_id INTEGER PRIMARY KEY,state,task)")
+        self.bridge.arr_progress = Mock(return_value=False)
         self.bridge.library = Mock(return_value=False)
         self.bridge.assert_arr_disconnected = Mock()
         self.bridge.seerr_api = Mock()
-        self.bridge.sc_api = Mock()
+        self.bridge.sc_api = Mock(return_value={"id": 4, "name": "Mario"})
         self.bridge.dispatch_fallback = Mock()
         self.bridge.check_routing()
 
     def request(self, rid, user, status=1, approver=None):
-        self.db.execute("INSERT INTO media_request VALUES(?,?,?,?,NULL)",
+        self.db.execute("INSERT INTO media_request(id,requestedById,status,modifiedById,updatedAt) VALUES(?,?,?,?,NULL)",
                         (rid, user, status, approver))
         return {"id": rid, "requestedBy": {"id": user}, "media": {"tmdbId": 123},
                 "type": "movie"}
@@ -72,7 +80,7 @@ class RequestPolicyTests(unittest.TestCase):
         self.request(24, 4, 2)
         self.request(25, 4, 3, 3)
         self.request(26, 4, 5, 3)
-        self.assertEqual(self.bridge.new_ids(), [4, 18, 19, 21, 22])
+        self.assertEqual(self.bridge.new_ids(), [4, 18, 19, 21, 22, 23, 24])
         self.assertFalse(self.bridge.hold_seerr(1, 3))
         self.assertFalse(self.bridge.hold_seerr(23, 4))
         self.assertFalse(self.bridge.hold_seerr(25, 4))
@@ -85,27 +93,118 @@ class RequestPolicyTests(unittest.TestCase):
             self.assertIsNone(self.bridge.work(rid))
         self.assertEqual(self.bridge.new_ids(), [])
 
-    def test_guest_waits_then_starts_once_when_tommaso_approves(self):
+    def choice(self):
         request = self.request(18, 4)
+        b = self.bridge
+        b.seerr_api.side_effect = lambda method, path, **kw: (
+            request if path == "/request/18" else {"title": "Example"})
+        b.sc_candidates = Mock(return_value=[{"id": 8, "name": "Example", "tmdb_id": 123},
+            {"id": 9, "name": "Example 2"}, {"id": 10, "name": "Example", "tmdb_id": 456}])
+        b.create_sc = Mock(return_value=[71])
+        b.tick()
+        state, _, _, ctx = b.work(18)
+        self.assertEqual(state, "choice")
+        self.assertEqual([x["id"] for x in ctx["options"]], [8, 9])
+        b.create_sc.assert_not_called()
+        b.dispatch_fallback.assert_not_called()
+        return ctx
+
+    def test_self_approval_and_restart(self):
+        from seerr_requests_ui import access, decide
+        from seerr_decisions import snapshot
+        ctx = self.choice()
+        b = self.bridge
+        row = snapshot(self.db, 18)
+        self.assertIsNone(access(b.routing, 5, row, "choice", ctx))
+        admin = access(b.routing, 3, row, "choice", ctx)
+        self.assertNotIn("select", admin[1])
+        rights = access(b.routing, 4, row, "choice", ctx)
+        def click(index, nonce):
+            return decide(b.db, 18, "choice", ctx, rights, 4,
+                          dict(action="select", index=index, nonce=nonce))
+        self.assertFalse(click(0, "stale"))
+        self.assertFalse(click(-1, ctx["nonce"]))
+        self.assertFalse(click(2, ctx["nonce"]))
+        self.assertTrue(click(1, ctx["nonce"]))
+        self.assertFalse(click(1, ctx["nonce"]))
+        api = b.seerr_api.side_effect
+        def approve(method, path, **kw):
+            if path == "/request/18/approve":
+                self.db.execute("UPDATE media_request SET status=2,modifiedById=1")
+            return api(method, path, **kw)
+        b.seerr_api.side_effect = approve
+        b.consume_decisions()
+        b.tick()
+        b.sc_api.side_effect = lambda method,path,**kw: ({"id":4,"name":"Mario"}
+            if path.endswith("/account") else {"id":71,"status":"available"})
+        b.tick()
+        b.tick()
+        self.assertEqual(b.create_sc.call_count, 1)
+        self.assertEqual(b.create_sc.call_args.args[0]["id"], 9)
+        self.assertEqual(b.work(18)[0], "monitoring")
+
+    def test_filter_requested_seasons_and_protect_mismatches(self):
+        b = self.bridge
+        b.seerr_api.return_value = {"name":"Series"}
+        b.sc_candidates = Mock(return_value=[
+            dict(id=11, name="Series", tmdb_id=123, slug="a"),
+            dict(id=12, name="Series", tmdb_id=123, slug="b")])
+        b.sc_api.side_effect = [{"version":"v"}, {"seasons":[2]}, {"seasons":[1,2]}]
+        results, best, certain = b.options("tv", {"name":"Series"},
+            {"tmdb_id":123, "seasons":[1]})
+        self.assertTrue(certain)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(best["id"], 12)
+        self.assertEqual(best["available"], [1])
+
+    def test_jellyfin_import_is_limited_and_cached(self):
+        b = self.bridge
+        b.imported, b.next_import = {}, 0
+        self.db.execute("ALTER TABLE user ADD COLUMN permissions DEFAULT 32")
+        b.import_accounts()
+        b.next_import = 0
+        b.import_accounts()
+        self.assertEqual(set(b.imported), {1,3,4})
+        self.assertEqual(b.sc_api.call_count, 3)
+
+    def test_native_manager_approval_does_not_replace_user_choice(self):
+        self.choice()
+        self.db.execute("UPDATE media_request SET status=2,modifiedById=1")
         self.bridge.tick()
-        self.bridge.seerr_api.assert_not_called()
-        self.assertFalse(self.bridge.hold_seerr(18, 4))
-        self.db.execute("UPDATE media_request SET status=2, modifiedById=3 WHERE id=18")
-        self.bridge.seerr_api.side_effect = [request, {"title": "Example"}]
-        self.bridge.sc_candidates = Mock(return_value=[{"id": 8, "tmdb_id": 123}])
-        self.bridge.create_sc = Mock(return_value=[71])
-        self.bridge.sc_api.return_value = {"id": 71, "status": "available"}
+        self.bridge.create_sc.assert_not_called()
+
+    def test_changed_request_after_selection_stops(self):
+        self.choice()
+        self.bridge.db.execute("INSERT INTO decisions VALUES (18,'choice',?)",
+            (json.dumps(dict(action="select", index=0, by=4)),))
+        self.db.execute("UPDATE media_request SET requestedById=3")
         self.bridge.tick()
-        self.bridge.tick()
-        self.bridge.create_sc.assert_called_once()
-        self.assertEqual(self.bridge.work(18)[0], "monitoring")
-        self.assertEqual(self.db.execute(
-            "SELECT status,requestedById,modifiedById FROM media_request").fetchone(),
-            (2, 4, 3))
+        self.assertEqual(self.bridge.work(18)[0], "stopped")
+        self.bridge.create_sc.assert_not_called()
+
+    def test_no_result_requires_explicit_fallback(self):
+        b = self.bridge
+        request = self.request(18, 4)
+        b.seerr_api.side_effect = [request, request, {"title": "Example"}]
+        b.sc_candidates = Mock(return_value=[])
+        b.tick()
+        self.assertEqual(b.work(18)[0], "choice")
+        self.assertEqual(b.work(18)[3]["options"], [])
+        b.dispatch_fallback.assert_not_called()
+
+    def test_missing_link_does_not_use_technical_account(self):
+        b = self.bridge
+        request = self.request(18, 4)
+        self.db.execute("UPDATE user SET jellyfinUserId=NULL WHERE id=4")
+        b.seerr_api.return_value = request
+        b.tick()
+        self.assertEqual(b.work(18)[0], "needs_attention")
+        b.sc_api.assert_not_called()
+        b.dispatch_fallback.assert_not_called()
 
     def test_tommaso_starts_without_manual_approval(self):
         request = self.request(18, 3, 2, 3)
-        self.bridge.seerr_api.side_effect = [request, {"title": "Example"}]
+        self.bridge.seerr_api.side_effect = [request, request, {"title": "Example"}]
         self.bridge.sc_candidates = Mock(return_value=[])
         self.bridge.tick()
         self.bridge.sc_candidates.assert_called_once()

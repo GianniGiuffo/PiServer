@@ -366,23 +366,39 @@ e fissare insieme il tag e il digest della nuova release.
 
 ### Approvazioni in Seerr
 
-Con l’account Jellyfin **Tommaso**, aprire **Richieste → In attesa** in Seerr.
-Scegliere **Approva** o **Rifiuta**. Il bridge ricontrolla lo stato e l’autore
-dell’approvazione nel database anche quando riceve un webhook.
+Usare il normale pulsante **Request**, poi aprire **Richieste**. Per un
+utente standard il bridge cerca prima dell’approvazione. Sulla scheda della
+richiesta mostra i titoli compatibili e l’anno quando disponibile. Premere
+il titolo desiderato per confermare. Se manca un risultato adatto, scegliere
+**Cerca alternativa** per autorizzare Radarr o Sonarr, **Riprova** per
+aggiornare la ricerca o **Annulla richiesta** per rifiutarla. La scelta vale
+anche per gli episodi futuri delle sole stagioni richieste. Se il download
+è incompleto il bridge prova la sorgente alternativa per i soli mancanti.
 
 | Richiedente | Regola sul mini PC |
 | --- | --- |
 | admin | Automatico dalla richiesta #4, come prima |
 | Tommaso | Automatico dalla #18, senza riprendere la #1 trasferita da admin |
 | NormalUser | Escluso dal bridge anche dopo approvazione in Seerr. L’account resta attivo |
-| Altri utenti | Dalla #18, solo richieste approvate da Tommaso o admin. In attesa, rifiutate e autoapprovate da altri utenti restano escluse |
+| Altri utenti Jellyfin | Dalla #18 il richiedente conferma personalmente il risultato o la ricerca alternativa, anche con una sola corrispondenza |
 
 In Seerr 3.5.2 assegnare a Tommaso **Request** e **Manage Requests**
 (`32 + 16 = 48`). Il secondo permesso consente la gestione delle richieste
 altrui e approva automaticamente le proprie. Non serve il ruolo Admin.
 Lasciare ai nuovi utenti il solo permesso predefinito **Request** (`32`).
 Le regole riguardano le richieste di film e serie supportate, non la watchlist.
-Una corrispondenza incerta può ancora richiedere verifica nel downloader.
+Il bridge registra chi ha confermato e usa la propria chiave lato server per
+approvare la richiesta su Seerr. L’approvazione nativa di un gestore da sola
+non autorizza il download di una richiesta di un altro utente.
+
+Il bridge controlla ogni cinque minuti gli utenti Seerr abilitati alle
+richieste e ripete la verifica alla presa in carico. L’estensione
+`scripts/seerr_downloader.py` importa per ID Jellyfin con il solo permesso
+`REQUEST` (2 nel downloader). Conserva i permessi esistenti. Solo l’account
+tecnico SeerrBridge con `MANAGE_REQUESTS` e ID `SEERR_SERVICE_ACCOUNT_ID`
+(2 sul mini PC) può delegare ordini. I nuovi ordini sono intestati al
+richiedente. Per un ordine aperto identico il downloader aggiunge un
+sottoscrittore. Un’identità assente o disabilitata richiede verifica.
 
 Nel file `.env` del mini PC impostare una volta `SEERR_TOMMASO_USER_ID=3`
 e `SEERR_BRIDGE_MIN_REQUEST_ID=18`. Su una nuova installazione usare l’ID
@@ -401,10 +417,34 @@ prima del webhook. Il bridge ricontrolla il database ogni dieci secondi,
 salva lo stato su disco e usa le API degli Arr per il fallback.
 
 Un TMDB ID uguale, oppure titolo e anno esatti e univoci, costituisce una
-corrispondenza certa. Le corrispondenze dubbie restano **In attesa** nel
-pannello StreamingCommunity: approvarle o rifiutarle lì. Tre errori consecutivi
-della sorgente avviano il fallback. Il pannello StreamingCommunity mostra
-**In corso**, **Completato** e **Fallito**. L'interfaccia Seerr non è modificata.
+corrispondenza certa. I due gestori confermano personalmente le associazioni
+dubbie nelle proprie schede. Tre errori consecutivi della sorgente consentono
+il fallback per i lavori già autorizzati.
+
+### Estensione della scheda Richieste
+
+Caddy instrada le navigazioni HTML e `/seerr-bridge/*` verso `seerr-front`.
+Il bridge aggiunge il riferimento a `config/seerr-front/requests.js` nella
+risposta HTML. L’immagine Seerr resta originale. La scheda è associata alla
+chiave React `request-list-ID` di Seerr 3.5.2. Se cambia, l’estensione non
+aggiunge comandi alla scheda. Verificare anche la navigazione interna da
+Discover a Requests dopo ogni aggiornamento. Il backend diagnostico su
+127.0.0.1:5056 rimane privo dell’estensione.
+
+La sessione Seerr viene verificata con `/api/v1/auth/me`. La scelta contiene
+l’indice di un risultato salvato e il codice dell’offerta. Il server verifica
+proprietario, titolo TMDB e stagioni prima di eseguirla. La tabella
+`decisions` di `bridge.db` conserva una sola azione per richiesta. Gli utenti
+vedono i propri stati, gli episodi e le percentuali disponibili. Tommaso e
+admin vedono anche i dettagli tecnici e possono riprovare, chiedere una
+ricerca alternativa o fermare il monitoraggio quando consentito dallo stato.
+Fermare il monitoraggio lascia attivi eventuali trasferimenti già avviati.
+
+Telegram è disattivato. Per una chat dedicata aggiungere nel file privato
+del bridge `BRIDGE_TELEGRAM_BOT_TOKEN`, `BRIDGE_TELEGRAM_CHAT_ID` e
+`BRIDGE_TELEGRAM_ENABLED=1`, poi ricreare il bridge. Gli avvisi riguardano
+disponibilità, interruzione, intervento e verifica titolo. Includono solo
+numero della richiesta e stato.
 
 Se StreamingCommunity scarica il film, Radarr non riceve alcuna richiesta. Per
 le serie il bridge confronta i singoli episodi richiesti con quelli completati:
@@ -436,28 +476,30 @@ direttamente le richieste di Tommaso e dell’admin.
   in coda, non ancora trasmessi o privi di data. Non rilancia ogni notte
   i comandi di ricerca degli Arr. Se le code non sono verificabili evita
   nuovi invii al downloader.
-- Per le serie in produzione con ID TMDB verificato, il bridge attiva
-  **Segui** e il download automatico su StreamingCommunity Downloader.
-  Il downloader registra gli episodi già pubblicati come punto di partenza.
-  Il bridge recupera separatamente quelli mancanti delle stagioni richieste.
-  L’iscrizione è per serie, comprende le stagioni future e continua dopo
-  la chiusura della richiesta. Si gestisce da **Serie seguite** nel
-  downloader. Sul mini PC il suo intervallo è di quattro ore.
-- Se una richiesta Seerr viene rimossa o rifiutata, il bridge interrompe
-  il monitoraggio di quella richiesta. I download già avviati e le
-  iscrizioni condivise restano gestiti dal downloader. Un abbinamento
-  incerto non attiva l’iscrizione automatica.
+- Per una serie in produzione il bridge mantiene in `follow_seasons` le
+  sole stagioni selezionate. Aggiorna i metadati ogni quattro ore anche
+  dopo il completamento. Una nuova stagione richiede una nuova richiesta.
+  Il comando nativo **Segui** del downloader si estende a tutta la serie.
+  Evitare di attivarlo per queste richieste. Sul mini PC le iscrizioni
+  tecniche 4 e 5 sono state sostituite dal monitoraggio delle richieste
+  #12 (stagione 1) e #10 (stagioni 1 e 2).
+- La rimozione o il rifiuto su Seerr interrompe i nuovi invii del bridge.
+  Le iscrizioni manuali del downloader hanno un ciclo di vita indipendente.
 
-Prima di aggiornare Seerr o il downloader, verificare gli schemi SQLite,
-le API delle serie seguite e i test con `python -m unittest discover -s tests -p 'test_seerr*.py'`.
-Il modulo `scripts/seerr_tracking.py` è montato in sola lettura. Dopo
-l’aggiornamento ricreare solo il bridge con il comando sopra.
+Prima di aggiornare Seerr o il downloader verificare gli schemi, il modulo
+ASGI del downloader e i test con `python -m unittest discover -s tests -p 'test_seerr*.py'`.
+Verificare le configurazioni Caddy pubblica e privata. Salvare copie coerenti
+di panel.db, bridge.db e db.sqlite3 e controllare che non ci siano download
+attivi prima di ricreare streamingcommunity, seerr-streamingcommunity-bridge
+e seerr-front. Ricaricare anche Caddy pubblico. Per il ripristino fermare il
+bridge, ripristinare insieme configurazione e script precedenti e controllare
+gli ordini creati nel frattempo prima di ripristinare eventuali database.
 
 Se una serie non ha TVDB ID su TMDB, l'unico percorso di ricerca usato dalla
 finestra Seerr è inoltrato da `seerr-front` al bridge. Il bridge interroga Sonarr
 per titolo e restituisce i suoi TVDB ID reali. Il fallback diretto può anche
 risolvere un titolo/anno univoco senza TVDB ID; risultati ambigui richiedono
-una decisione manuale. Gli altri URL restano inoltrati a Seerr senza modifiche.
+una decisione manuale. Le altre API native restano inoltrate direttamente a Seerr.
 
 Per attivare questa modalità su un'installazione esistente: eseguire prima il
 backup Restic, aggiornare i file del repository sul mini PC, poi eseguire come

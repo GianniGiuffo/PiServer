@@ -17,6 +17,7 @@ class MonitoringTests(unittest.TestCase):
         self.addCleanup(self.b.db.close)
         self.b.db.execute("""CREATE TABLE work(seerr_id INTEGER PRIMARY KEY, state,
             media_type, sc_ids, missing, updated_at, context)""")
+        self.b.db.execute("CREATE TABLE decisions(seerr_id INTEGER PRIMARY KEY,state,task)")
         db = self.b.seerr_db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
         db.executescript("""
@@ -31,8 +32,8 @@ class MonitoringTests(unittest.TestCase):
             INSERT INTO season VALUES(11,2,5);
         """)
         self.ctx = dict(requester=3, tmdb_id=123, tvdb_id=987, slot="2020-01-01",
-                        expected={"2": [1, 2]}, aired={"2": [1]}, present={})
-        self.b.sc_api = Mock()
+                        expected={"2": [1, 2]}, aired={"2": [1]}, present={}, jf="b"*32, account=3)
+        self.b.sc_api = Mock(return_value={"id":66,"owner":3})
         self.b.seerr_api = Mock(return_value={"title": "Title"})
         self.b.arr = Mock()
         self.b.jellyfin = Mock(return_value=[])
@@ -68,7 +69,7 @@ class MonitoringTests(unittest.TestCase):
         self.b.save(18, "monitoring", "movie", [], self.ctx)
         self.b.tick()
         self.assertEqual(self.b.work(18)[:3], ("running", "movie", [66]))
-        self.assertEqual(self.b.sc_api.call_args.args, ("POST", "/api/requests"))
+        self.assertEqual(self.b.sc_api.call_args.args, ("POST", "/api/seerr/order"))
         self.b.arr.search_movie.assert_not_called()
 
     def test_queue_or_file_prevents_duplicate(self):
@@ -138,23 +139,19 @@ class MonitoringTests(unittest.TestCase):
         self.b.arr.series.assert_not_called()
         self.assertEqual(self.b.work(18)[0], "monitoring")
 
-    def test_follow_and_arm_once(self):
+    def test_follow_only_requested_seasons(self):
         self.ctx.update(ongoing=True, certain=True)
-        self.b.sc_api.side_effect = [
-            {"followed_by_me": False}, {"id": 9, "automatic": False},
-            {"automatic": True}, {"followed_by_me": True, "watch_id": 9, "auto_approve": True}]
         self.b.follow(self.candidate, self.ctx)
-        self.b.follow(self.candidate, self.ctx)
-        self.assertEqual(self.ctx["watch_id"], 9)
-        writes = [c.args[1] for c in self.b.sc_api.call_args_list if c.args[0] == "POST"]
-        self.assertEqual(writes, ["/api/watches", "/api/watches/9/auto-approve"])
-
-    def test_no_automatic_watch_on_mismatch_or_ended_show(self):
-        self.ctx.update(ongoing=True, certain=True)
-        self.b.follow(dict(self.candidate, tmdb_id=999), self.ctx)
-        self.ctx["ongoing"] = False
-        self.b.follow(self.candidate, self.ctx)
+        self.assertEqual(self.ctx["follow_seasons"], [2])
+        self.assertTrue(self.ctx["follow_after"])
         self.b.sc_api.assert_not_called()
+
+    def test_no_follow_on_uncertain_or_ended_show(self):
+        self.ctx.update(ongoing=True, certain=False)
+        self.b.follow(self.candidate, self.ctx)
+        self.ctx.update(ongoing=False, certain=True)
+        self.b.follow(self.candidate, self.ctx)
+        self.assertNotIn("follow_seasons", self.ctx)
 
     def test_remake_uses_premiere_year_from_verified_tmdb_match(self):
         self.b.sc_candidates = Mock(return_value=[dict(self.candidate, release_date=None)])
@@ -163,14 +160,38 @@ class MonitoringTests(unittest.TestCase):
         self.assertTrue(certain)
         self.assertEqual(best["release_date"], "2024")
 
+    def test_outside_season_rejected_before_order(self):
+        with self.assertRaises(ValueError):
+            self.b.submit_one(self.candidate, self.ctx, 3, 1)
+        self.b.sc_api.assert_not_called()
+
+    def test_follow_does_not_expand_to_new_season(self):
+        self.b.seerr_db.execute("UPDATE media_request SET status=5")
+        self.ctx.update(ongoing=True, follow_seasons=[2], follow_after=1,
+                        present={"2": [1, 2]})
+        self.b.seerr_api.side_effect = [
+            {"seasons": [{"seasonNumber": 2}]},
+            {"inProduction": True, "seasons":[{"seasonNumber": 2, "episodeCount": 2},
+                                              {"seasonNumber": 3, "episodeCount": 8}]},
+            {"episodes": [{"episodeNumber": n, "airDate": "2023-10-10"} for n in (1,2)]}]
+        self.b.save(18, "done", "tv", [], self.ctx)
+        self.b.tick()
+        state, _, _, ctx = self.b.work(18)
+        self.assertEqual(state, "done")
+        self.assertEqual(list(ctx["expected"]), ["2"])
+        self.assertGreater(ctx["follow_after"], 1)
+        self.b.sc_api.assert_not_called()
+        self.b.arr.series.assert_not_called()
+
     def test_submit_only_missing_episodes(self):
+        self.ctx["aired"] = {"2": [1, 2, 3]}
         self.b.sc_api.side_effect = [
             {"version": "v"}, {"seasons": [2]}, {"token": "test"},
-            [{"n": 1}, {"n": 2}, {"n": 3, "in_library": True}, {"n": 4}], {}]
+            [{"n": 1}, {"n": 2}, {"n": 3, "in_library": True}, {"n": 4}], {"id": 12, "owner": 3}]
         self.b.submit_episodes(self.candidate, {(2, 1), (2, 2), (2, 3)}, [
-            {"season": 2, "episode_number": "1", "status": "downloading"}])
+            {"season": 2, "episode_number": "1", "status": "downloading"}], self.ctx)
         writes = [c.kwargs["json"] for c in self.b.sc_api.call_args_list if c.args[0] == "POST"]
-        self.assertEqual([r["episode_number"] for r in writes], ["2"])
+        self.assertEqual([r["item"]["episode_number"] for r in writes], ["2"])
 
     def test_guest_requires_authorized_approval_on_resume(self):
         self.b.seerr_db.execute("UPDATE media_request SET requestedById=4,modifiedById=4")

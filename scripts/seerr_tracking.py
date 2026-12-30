@@ -129,7 +129,8 @@ class Tracking:
                     # Seerr can close an airing season on the currently indexed
                     # subset. Reopen only on positive evidence of future episodes.
                     future = wanted - set(ctx["aired"].get(str(season), [])) - present
-                    if future and media != 7 and available != 7:
+                    extension = wanted - present if ctx.get("new_episodes") else set()
+                    if (future or extension) and media != 7 and available != 7:
                         if old == 5:
                             self.seerr_db.execute("""UPDATE season_request SET status=2,
                                 updatedAt=CURRENT_TIMESTAMP WHERE requestId=? AND seasonNumber=?
@@ -151,40 +152,11 @@ class Tracking:
             return complete and ready
 
     def follow(self, candidate, ctx):
-        """Only enable automatic future downloads for a verified, ongoing series."""
-        if ctx.get("watch_id") or not ctx.get("ongoing") or not ctx.get("certain"):
-            return
-        if str(candidate.get("tmdb_id")) != str(ctx["tmdb_id"]):
-            ctx["watch_pending"] = True
-            return
-        target = dict(source="streamingcommunity", media_type="tv",
-                      external_id=str(candidate["id"]))
-        current = self.sc_api("GET", "/api/watches/status", params=target)
-        if not current["followed_by_me"]:
-            watch = self.sc_api("POST", "/api/watches", json={
-                **target, "title": candidate["name"], "slug": candidate.get("slug"),
-                "year": (candidate.get("release_date") or "")[:4],
-                "poster": candidate.get("poster"), "audio_languages": ["ita"],
-                "subtitle_languages": ["eng", "ita"]})
-            wid = int(watch["id"])
-            automatic = watch["automatic"]
-        else:
-            wid = int(current["watch_id"])
-            automatic = current["auto_approve"]
-        if not automatic:
-            watch = self.sc_api("POST", f"/api/watches/{wid}/auto-approve",
-                                json={"enabled": True})
-            if not watch["automatic"]:
-                raise RuntimeError("Automatic watch was not enabled")
-        ctx["watch_id"] = wid
-        ctx.pop("watch_pending", None)
-
-    def try_follow(self, candidate, ctx):
-        try:
-            self.follow(candidate, ctx)
-        except (requests.RequestException, RuntimeError, KeyError, ValueError) as error:
-            ctx["watch_pending"] = True
-            LOG.warning("Series follow deferred: %s", type(error).__name__)
+        # The downloader's native auto-approval covers ALL future seasons.
+        # Keep a per-request subscription here instead, never broaden the scope.
+        if ctx.get("ongoing") and ctx.get("certain"):
+            ctx["follow_seasons"] = sorted(map(int, ctx["expected"]))
+            ctx.setdefault("follow_after", int(time.time()) + 4 * 3600)
 
     def arr_progress(self, kind, ctx):
         """Protect files in import and queued downloads from nightly duplication."""
@@ -204,6 +176,7 @@ class Tracking:
         else:
             item = None
         ctx["arr_busy"] = {}
+        ctx.pop("arr_pct", None)
         if not item:
             ctx["arr_status"] = "absent"
             return False
@@ -211,19 +184,40 @@ class Tracking:
         queue = self.arr.call(kind, "GET", "/queue", params={field: item["id"], "pageSize": 1000})
         jobs = [r for r in queue["records"] if r.get(field) == item["id"]
                 and r.get("status") not in ("failed", "error")]
+        if kind == "movie":
+            self.queue_progress(ctx, jobs)
         ctx["arr_status"] = "queued" if jobs else "monitoring"
         if kind == "movie":
             if item.get("hasFile"):
                 ctx["arr_status"] = "imported"
             return bool(jobs or item.get("hasFile"))
         episodes = self.arr.call(kind, "GET", "/episode", params={"seriesId": item["id"]})
+        wanted = {e["id"] for e in episodes
+                  if (e.get("seasonNumber"), e.get("episodeNumber")) in pairs(ctx["expected"])}
+        self.queue_progress(ctx, [r for r in jobs if r.get("episodeId") in wanted])
         queued = {r.get("episodeId") for r in jobs}
         busy = {(e["seasonNumber"], e["episodeNumber"]) for e in episodes
                 if e.get("hasFile") or e["id"] in queued}
         ctx["arr_busy"] = grouped(busy & pairs(ctx["expected"]))
         return None in queued
 
+    @staticmethod
+    def queue_progress(ctx, jobs):
+        if jobs and all(j.get("size") and j.get("sizeleft") is not None for j in jobs):
+            pct = 100 * (1 - sum(j["sizeleft"] for j in jobs) / sum(j["size"] for j in jobs))
+            ctx["arr_pct"] = round(max(0, min(pct, 100)), 1)
+
     def permitted(self, rid, ctx):
+        if ctx.get("kind"):
+            from seerr_decisions import snapshot, same_request
+            row = snapshot(self.seerr_db, rid)
+            if (not same_request(row, ctx) or row["status"] != 2 or not ctx.get("jf") or
+                    (not self.manager(ctx["requester"]) and ctx.get("consent") != ctx["requester"])):
+                return False
+            linked = self.seerr_db.execute("SELECT jellyfinUserId FROM user WHERE id=?",
+                                           (ctx["requester"],)).fetchone()
+            if not linked or str(linked[0]).lower().replace("-", "") != ctx["jf"]:
+                return False
         if not ctx.get("restored"):
             return self.hold_seerr(rid, ctx["requester"])
         # Explicit one-time enrollment of a transferred, formerly approved request.
@@ -245,20 +239,24 @@ class Tracking:
             return
         ctx.update(candidate=candidate, certain=True, search_result="found")
         if kind == "tv":
-            self.try_follow(candidate, ctx)
+            self.follow(candidate, ctx)
         if ctx.get("skip_source"):
             return
         seasons = list(map(int, ctx.get("expected", {}))) if kind == "tv" else None
-        rows = self.sc_rows_for(candidate, seasons)
+        rows = self.sc_rows_for(candidate, seasons, ctx)
+        if any(r["status"] in ("denied", "cancelled") for r in rows):
+            ctx["reason"] = "cancelled"
+            self.save(rid, "stopped", kind, ids, ctx)
+            return
         if kind == "movie":
             if not any(r["status"] in ("pending", "approved", "downloading",
                        "needs_attention", "denied", "cancelled") or self.source_success(r)
                        for r in rows):
-                self.submit_one(candidate)
+                self.submit_one(candidate, ctx)
         else:
             missing = pairs(ctx["aired"]) - pairs(ctx["present"]) - pairs(ctx["arr_busy"])
-            self.submit_episodes(candidate, missing, rows)
-        rows = self.sc_rows_for(candidate, seasons)
+            self.submit_episodes(candidate, missing, rows, ctx)
+        rows = self.sc_rows_for(candidate, seasons, ctx)
         active = [r["id"] for r in rows if r["status"] in
                   ("pending", "approved", "downloading", "needs_attention")]
         if active:
@@ -270,6 +268,8 @@ class Tracking:
         now = int(time.time())
         slot = nightly_slot()
         due = ctx.get("slot") != slot
+        follow_due = bool(ctx.get("follow_seasons") and now >= ctx.get("follow_after", 0))
+        due = due or follow_due
         status = self.seerr_db.execute(
             "SELECT status,requestedById FROM media_request WHERE id=?", (rid,)).fetchone()
         if not status or status[1] != ctx["requester"] or status[0] not in (2, 5):
@@ -278,6 +278,8 @@ class Tracking:
         if (ctx["requester"] == self.routing["disabled"] or
                 (status[0] == 2 and not self.permitted(rid, ctx))):
             self.save(rid, "stopped", kind, ids, ctx)
+            return True
+        if state == "done" and not follow_due:
             return True
         if now < ctx.get("check_after", 0) and (not due or ctx.get("attempt") == slot):
             return state == "monitoring" or status[0] == 5
@@ -288,22 +290,30 @@ class Tracking:
         if due and kind == "tv":
             request = self.seerr_api("GET", f"/request/{rid}")
             details = self.seerr_api("GET", f"/tv/{ctx['tmdb_id']}")
+            if sorted(s["seasonNumber"] for s in request["seasons"]) != sorted(map(int, ctx["expected"])):
+                self.save(rid, "stopped", kind, ids, ctx)
+                return True
+            before = pairs(ctx["expected"])
             self.update_plan(request, details, ctx)
-        complete = self.library(kind, ctx)
-        if self.sync_request(rid, kind, ctx, complete):
-            if kind == "tv" and ctx.get("ongoing") and not ctx.get("watch_id"):
-                if due:
-                    details = details or self.seerr_api("GET", f"/tv/{ctx['tmdb_id']}")
-                    candidate, certain = self.find_candidate(kind, details, ctx)
-                    if candidate and certain:
-                        ctx["certain"] = True
-                        self.try_follow(candidate, ctx)
-                if not ctx.get("watch_id"):
-                    ctx["slot"] = slot
-                    self.save(rid, "monitoring", kind, ids, ctx)
+            if state == "done":
+                if pairs(ctx["expected"]) - before:
+                    ctx["new_episodes"] = True
+                else:
+                    if not ctx.get("ongoing"):
+                        ctx.pop("follow_seasons", None)
+                    ctx["follow_after"] = now + 4 * 3600
+                    self.save(rid, "done", kind, ids, ctx)
                     return True
+            if ctx.get("follow_seasons"):
+                ctx["follow_after"] = now + 4 * 3600
+        complete = self.library(kind, ctx)
+        ctx["indexed"] = complete
+        if self.sync_request(rid, kind, ctx, complete):
             self.save(rid, "done", kind, ids, ctx)
             return True
+        if state == "done":
+            state = "monitoring"
+            status = self.seerr_db.execute("SELECT status FROM media_request WHERE id=?", (rid,)).fetchone()
         # A native completion can arrive before the library check. Never initiate
         # another download on an already completed or removed Seerr request.
         if complete or status[0] == 5:
@@ -320,6 +330,8 @@ class Tracking:
             ctx.update(arr_status="unreachable", skip_source=True)
         self.save(rid, state, kind, ids, ctx)
         if due:
+            if ctx.get("kind"):
+                self.bind_account(ctx)
             details = details or self.seerr_api("GET", f"/{kind}/{ctx['tmdb_id']}")
             # Record the slot before making an external write. A restart is
             # reconciled from the source queue rather than resubmitting a batch.
