@@ -52,8 +52,8 @@ class AccountError(Exception):
 
 
 class Decisions:
-    def manager(self, uid):
-        return uid in (self.routing["tommaso"], self.routing["admin"])
+    def auto_approves(self, uid):
+        return uid == self.routing["admin"]
 
     def bind_account(self, ctx):
         row = self.seerr_db.execute(
@@ -101,7 +101,7 @@ class Decisions:
 
     def offer(self, rid, kind, ctx, options):
         ctx.update(options=options, nonce=secrets.token_urlsafe(16))
-        self.save(rid, "review" if self.manager(ctx["requester"]) else "choice", kind, [], ctx)
+        self.save(rid, "review" if self.auto_approves(ctx["requester"]) else "choice", kind, [], ctx)
 
     def decision(self, rid, kind, ids, ctx):
         row = snapshot(self.seerr_db, rid)
@@ -110,7 +110,7 @@ class Decisions:
             return
         task = ctx["decision"]
         action = task["action"]
-        guest = not self.manager(ctx["requester"])
+        requires_choice = not self.auto_approves(ctx["requester"])
         if action == "stop":
             if row["status"] == 1:
                 self.seerr_api("POST", f"/request/{rid}/decline")
@@ -125,7 +125,7 @@ class Decisions:
             ctx.pop("decision")
             self.save(rid, "matching", kind, [], ctx)
             return
-        if guest and task["by"] != ctx["requester"] and not ctx.get("consent"):
+        if requires_choice and task["by"] != ctx["requester"] and not ctx.get("consent"):
             self.save(rid, "stopped", kind, ids, ctx)
             return
         self.bind_account(ctx)
@@ -163,7 +163,7 @@ class Decisions:
             self.update_plan(request, details, context)
         present = self.library(kind, context)
         self.save(rid, "matching", kind, [], context)
-        needs_choice = not self.manager(owner) and context.get("consent") != owner
+        needs_choice = not self.auto_approves(owner) and context.get("consent") != owner
         if not needs_choice and not self.permitted(rid, context):
             self.save(rid, "stopped", kind, [], context)
             return

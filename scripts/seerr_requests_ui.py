@@ -23,14 +23,15 @@ def access(routing, uid, row, state, ctx):
         return None
     actions = []
     if row["status"] != 5:
-        if (state == "choice" and owner) or (state == "review" and manager):
+        if ((state in ("choice", "review") and owner) or
+                (state == "review" and row["owner"] == routing["admin"] and manager)):
             if ctx.get("options"):
                 actions.append("select")
             actions.extend(["alternative", "retry", "stop"])
         elif manager and state in ("monitoring", "needs_attention", "stopped"):
             actions.append("retry")
             if ctx.get("reason") != "account" and (ctx.get("consent") or
-                    row["owner"] in (routing["admin"], routing["tommaso"])):
+                    row["owner"] == routing["admin"]):
                 actions.append("alternative")
             if state != "stopped":
                 actions.append("stop")

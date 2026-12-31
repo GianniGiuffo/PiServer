@@ -39,10 +39,7 @@ FAILURE = {"failed", "denied", "cancelled"}
 # A pending request can be searched, never dispatched before the owner's decision.
 ROUTABLE = """(
     (requestedById = :admin AND id >= :admin_start AND status=2)
-    OR (id >= :start AND requestedById NOT IN (:admin, :disabled) AND (
-        (requestedById = :tommaso AND status=2)
-        OR (requestedById != :tommaso AND status IN (1,2))
-    ))
+    OR (id >= :start AND requestedById NOT IN (:admin, :disabled) AND status IN (1,2))
 )"""
 
 

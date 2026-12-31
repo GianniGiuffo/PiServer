@@ -202,12 +202,24 @@ class RequestPolicyTests(unittest.TestCase):
         b.sc_api.assert_not_called()
         b.dispatch_fallback.assert_not_called()
 
-    def test_tommaso_starts_without_manual_approval(self):
-        request = self.request(18, 3, 2, 3)
+    def test_tommaso_requires_owner_choice_even_if_seerr_already_approved(self):
+        for rid, status in ((18, 1), (19, 2)):
+            with self.subTest(status=status):
+                request = self.request(rid, 3, status, 3 if status == 2 else None)
+                self.bridge.seerr_api.side_effect = [request, request, {"title": "Example"}]
+                self.bridge.sc_candidates = Mock(return_value=[])
+                self.bridge.tick()
+                self.assertEqual(self.bridge.work(rid)[0], "choice")
+                self.bridge.dispatch_fallback.assert_not_called()
+        self.assertEqual(self.bridge.new_ids(), [])
+
+    def test_admin_starts_without_manual_approval(self):
+        request = self.request(18, 1, 2, 1)
         self.bridge.seerr_api.side_effect = [request, request, {"title": "Example"}]
         self.bridge.sc_candidates = Mock(return_value=[])
         self.bridge.tick()
         self.bridge.sc_candidates.assert_called_once()
+        self.bridge.dispatch_fallback.assert_called_once()
         self.assertEqual(self.bridge.new_ids(), [])
 
     def test_declined_between_poll_and_claim(self):

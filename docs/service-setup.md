@@ -378,13 +378,14 @@ anche per gli episodi futuri delle sole stagioni richieste. Se il download
 | Richiedente | Regola sul mini PC |
 | --- | --- |
 | admin | Automatico dalla richiesta #4, come prima |
-| Tommaso | Automatico dalla #18, senza riprendere la #1 trasferita da admin |
+| Tommaso | Dalla #18 conferma personalmente il risultato o la ricerca alternativa |
 | NormalUser | Escluso dal bridge anche dopo approvazione in Seerr. L’account resta attivo |
 | Altri utenti Jellyfin | Dalla #18 il richiedente conferma personalmente il risultato o la ricerca alternativa, anche con una sola corrispondenza |
 
-In Seerr 3.5.2 assegnare a Tommaso **Request** e **Manage Requests**
-(`32 + 16 = 48`). Il secondo permesso consente la gestione delle richieste
-altrui e approva automaticamente le proprie. Non serve il ruolo Admin.
+In Seerr 3.5.2 assegnare a Tommaso **Request** e **View Requests**
+(`32 + 16384 = 16416`). Il permesso nativo **Manage Requests** include
+l’approvazione automatica delle proprie richieste. Tommaso mantiene la
+visibilità delle richieste altrui e le azioni amministrative del bridge.
 Lasciare ai nuovi utenti il solo permesso predefinito **Request** (`32`).
 Le regole riguardano le richieste di film e serie supportate, non la watchlist.
 Il bridge registra chi ha confermato e usa la propria chiave lato server per
@@ -459,8 +460,8 @@ Sonarr cerca solo gli episodi mancanti o falliti, mai l'intera stagione già
 presa in carico da StreamingCommunity. Le richieste e gli intenti di ricerca
 sono persistenti per impedire duplicati dopo i riavvii. Il bridge registra la
 presa in carico nella tabella `work` di `bridge.db`. Lascia la richiesta
-**Approvata** in Seerr. Con il permesso **Manage Requests**, Seerr approva
-direttamente le richieste di Tommaso e dell’admin.
+**Approvata** in Seerr. L’admin è l’unico account con approvazione
+automatica nel bridge.
 
 ### Disponibilità, serie seguite e controllo delle 03:00
 

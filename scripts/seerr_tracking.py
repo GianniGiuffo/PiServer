@@ -212,7 +212,8 @@ class Tracking:
             from seerr_decisions import snapshot, same_request
             row = snapshot(self.seerr_db, rid)
             if (not same_request(row, ctx) or row["status"] != 2 or not ctx.get("jf") or
-                    (not self.manager(ctx["requester"]) and ctx.get("consent") != ctx["requester"])):
+                    (not self.auto_approves(ctx["requester"]) and not ctx.get("restored")
+                     and ctx.get("consent") != ctx["requester"])):
                 return False
             linked = self.seerr_db.execute("SELECT jellyfinUserId FROM user WHERE id=?",
                                            (ctx["requester"],)).fetchone()
