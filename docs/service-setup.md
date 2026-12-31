@@ -448,8 +448,9 @@ Seerr aggiorna prima la disponibilità in libreria. L’ordine e il
 trasferimento usano l’identità del richiedente nel downloader. La decisione
 automatica resta registrata a nome dell’account tecnico.
 
-Telegram è disattivato. Per una chat dedicata aggiungere nel file privato
-del bridge `BRIDGE_TELEGRAM_BOT_TOKEN`, `BRIDGE_TELEGRAM_CHAT_ID` e
+Sul mini PC è attivo il bot Telegram dedicato al bridge. Per configurarlo
+su un’altra installazione aggiungere nel file privato del bridge
+`BRIDGE_TELEGRAM_BOT_TOKEN`, `BRIDGE_TELEGRAM_CHAT_ID` e
 `BRIDGE_TELEGRAM_ENABLED=1`, poi ricreare il bridge. Gli avvisi riguardano
 disponibilità, interruzione, intervento e verifica titolo. Includono solo
 numero della richiesta e stato.
