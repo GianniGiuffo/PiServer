@@ -44,7 +44,8 @@ def describe(row, state, ctx, rights):
               "nonce": ctx.get("nonce"), "parts": []}
     if "select" in actions:
         result["options"] = [{"name": o["name"], "year": str(o.get("release_date") or "")[:4],
-                              "available": o.get("available")}
+                              "cover": o.get("cover"), "plot": o.get("plot"), "genres": o.get("genres"),
+                              "duration": o.get("duration"), "available": o.get("available")}
                              for o in ctx["options"]]
     if manager:
         result["details"] = {"account": ctx.get("account_name"), "reason": ctx.get("reason"),

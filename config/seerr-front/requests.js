@@ -23,9 +23,32 @@
     if (cls) n.className = cls;
     return n;
   }
+  let lastFilter;
+  function showRequests() {
+    const filter = document.querySelector('select#filter');
+    if (!filter) { lastFilter = null; return; }
+    if (filter === lastFilter) return;
+    lastFilter = filter;
+    if (filter.value === 'pending' && !new URLSearchParams(location.search).has('filter')) {
+      filter.value = 'all';
+      filter.dispatchEvent(new Event('change', {bubbles:true}));
+    }
+  }
   function cards() {
     const items = new Map();
-    if (!/^\/(?:users\/\d+\/)?requests\/?$/.test(location.pathname)) return items;
+    if (!/^\/(?:(?:users\/\d+|profile)\/)?requests\/?$/.test(location.pathname)) {
+      lastFilter = null;
+      for (const card of document.querySelectorAll('[data-testid="request-card"]')) {
+        const key = Object.keys(card).find(k => k.startsWith('__reactFiber$'));
+        for (let fiber = card[key]; fiber; fiber = fiber.return) {
+          const id = fiber.memoizedProps?.request?.id;
+          const el = card.querySelector('[data-testid="request-card-title"]');
+          if (Number.isInteger(id) && el) { items.set(String(id), el); break; }
+        }
+      }
+      return items;
+    }
+    showRequests();
     for (const el of document.querySelectorAll('div.py-2')) {
       const key = Object.keys(el).find(k => k.startsWith('__reactFiber$'));
       const id = /^request-list-(\d+)$/.exec(el[key]?.key)?.[1];
@@ -34,6 +57,17 @@
     return items;
   }
   function render(el, id, row) {
+    if (el.dataset.testid === 'request-card-title') {
+      const badge = el.querySelector(':scope > .seerr-transfer');
+      if (!row || row.state !== 'running') return badge?.remove();
+      const entry = row.progress.find(p => p.state === 'downloading') || row.progress[0];
+      const label = (labels[entry?.state] || labels.running) +
+        (entry?.pct != null ? ' · ' + entry.pct + '%' : '');
+      if (badge?.textContent === label) return;
+      const next = node('span', label, 'seerr-transfer text-indigo-300 text-xs font-semibold');
+      if (badge) badge.replaceWith(next); else el.append(next);
+      return;
+    }
     const prior = el.querySelector(':scope > .seerr-result');
     const serial = JSON.stringify(row);
     if (!row) return prior?.remove();
@@ -101,19 +135,39 @@
             headers:{'Content-Type':'application/json','X-Seerr-Choice':'1'},
             body:JSON.stringify({action, index, nonce:row.nonce})});
           message.textContent = resp.ok ? 'Scelta ricevuta' : 'Richiesta cambiata. Aggiorna la pagina.';
+          if (resp.ok && ['select','alternative'].includes(action)) {
+            const url = new URL(location.href);
+            url.searchParams.set('filter','all');
+            url.searchParams.delete('page');
+            location.assign(url.href);
+          }
           if (!resp.ok) box.version = null;
         } catch { message.textContent = 'Servizio non raggiungibile'; box.version = null; }
         box.busy = false;
         setTimeout(refresh, 1200);
       };
       panel.append(b);
+      return b;
     }
     if (['choice', 'review'].includes(row.state)) {
       panel.append(node('small', row.options?.length
         ? row.options.length + ' risultati · Seleziona un titolo per avviare il download. Per i contenuti mancanti verrà usata la ricerca alternativa.'
         : 'Nessun risultato verificabile. Puoi riprovare o autorizzare la ricerca alternativa.'));
-      row.options?.forEach((item, index) => button(item.name + (item.year ? ' (' + item.year + ')' : '') +
-        (item.available?.length ? ' · ' + item.available.map(n => 'S' + n).join(', ') : ''), 'select', index));
+      row.options?.forEach((item, index) => {
+        const title = item.name + (item.year ? ' (' + item.year + ')' : '') +
+          (item.available?.length ? ' · ' + item.available.map(n => 'S' + n).join(', ') : '');
+        const b = button(title, 'select', index);
+        if (!b) return;
+        b.style.display = 'flow-root';
+        if (item.cover) {
+          const img = node('img'); img.src = item.cover; img.alt = ''; img.loading = 'lazy';
+          img.style.cssText = 'float:left;width:60px;height:90px;object-fit:cover;margin:0 12px 0 0;border-radius:4px';
+          b.prepend(img);
+        }
+        const meta = [...(item.genres || []), item.duration && item.duration + ' min'].filter(Boolean).join(' · ');
+        if (meta) b.append(node('small', meta));
+        if (item.plot) b.append(node('small', item.plot));
+      });
       panel.append(node('div'));
     }
     button('Cerca alternativa', 'alternative');
@@ -138,7 +192,7 @@
   }
   let timer;
   new MutationObserver(list => {
-    if (!location.pathname.includes('/requests')) return;
+    if (!location.pathname.includes('/requests') && !document.querySelector('[data-testid="request-card"]')) return;
     if (!list.some(m => [...m.addedNodes].some(n => n.nodeType === 1 && !n.classList.contains('seerr-result')))) return;
     clearTimeout(timer);
     timer = setTimeout(refresh, 300);

@@ -227,6 +227,27 @@ class RequestPolicyTests(unittest.TestCase):
         self.bridge.dispatch_fallback.assert_not_called()
 
 
+    def test_native_completion_preserves_active_transfer_and_progress(self):
+        bridge = self.bridge
+        self.request(18, 4, 5, 1)
+        bridge.save(18, "monitoring", "movie", [77], {
+            "requester": 4, "certain": True, "progress": [{"state": "downloading"}],
+        })
+        bridge.sc_api.side_effect = [
+            {"id": 77, "status": "downloading", "job_id": "job"},
+            [{"job_id": "job", "progress": {"total": 100, "pct": 54}}],
+            {"id": 77, "status": "completed"},
+        ]
+        bridge.tick()
+        state, _, _, context = bridge.work(18)
+        self.assertEqual(state, "running")
+        self.assertEqual(context["progress"][0]["pct"], 54)
+        bridge.tick()
+        self.assertEqual(bridge.work(18)[0], "monitoring")
+        self.assertTrue(all(call.args[0] == "GET" for call in bridge.sc_api.call_args_list))
+        bridge.dispatch_fallback.assert_not_called()
+
+
 class PriorityRoutingTests(unittest.TestCase):
     def bridge(self):
         bridge = module.Bridge.__new__(module.Bridge)

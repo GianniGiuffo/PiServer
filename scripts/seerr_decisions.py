@@ -135,7 +135,7 @@ class Decisions:
             return
         ctx["consent"] = ctx["requester"]
         if action == "select":
-            ctx["selected"] = ctx["options"][task["index"]]
+            ctx["selected"] = {k: v for k, v in ctx["options"][task["index"]].items() if k != "cover"}
         else:
             ctx["force_arr"] = True
         for key in ("options", "nonce", "decision", "retry_after", "source_attempts", "reason"):
@@ -184,6 +184,8 @@ class Decisions:
             else:
                 options, best, certain = self.options(kind, details, context)
                 if needs_choice or (best and not certain):
+                    for option in options:
+                        self.add_preview(option, context, details)
                     self.offer(rid, kind, context, options)
                     return
             if not self.permitted(rid, context):

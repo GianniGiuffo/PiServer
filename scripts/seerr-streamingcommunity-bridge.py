@@ -9,6 +9,7 @@ Jellyfin scanner confirms availability of the requested film or seasons.
 
 from __future__ import annotations
 
+import base64
 import hmac
 import json
 import logging
@@ -276,6 +277,10 @@ class Bridge(Decisions, Tracking):
                                        params={"slug": item.get("slug", ""),
                                                "version": site_version})
                 item["tmdb_id"] = metadata.get("tmdb_id")
+                item["plot"] = str(metadata.get("plot") or "")[:360]
+                item["genres"] = [str(g)[:40] for g in (metadata.get("genres") or [])[:3]]
+                item["duration"] = metadata.get("runtime")
+                item["poster"] = item.get("poster") or metadata.get("poster")
                 if not item.get("release_date") and metadata.get("year"):
                     item["release_date"] = str(metadata["year"])
             except requests.RequestException:
@@ -320,7 +325,7 @@ class Bridge(Decisions, Tracking):
             if not item:
                 continue
             item = {key: item.get(key) for key in
-                    ("id", "name", "slug", "release_date", "poster", "tmdb_id")}
+                    ("id", "name", "slug", "release_date", "poster", "tmdb_id", "plot", "genres", "duration")}
             if wanted_year and str(item["tmdb_id"]) == str(ctx["tmdb_id"]):
                 item["release_date"] = wanted_year
             # A different known year without an authoritative ID is a remake risk.
@@ -346,6 +351,28 @@ class Bridge(Decisions, Tracking):
         best, certain = choose(candidates, names, wanted_year, ctx["tmdb_id"])
         candidates.sort(key=lambda c: c != best)
         return candidates, best, certain
+
+    def add_preview(self, option, ctx, details):
+        path = details.get("posterPath") or ""
+        if str(option["tmdb_id"]) == str(ctx["tmdb_id"]):
+            option["plot"] = option.get("plot") or str(details.get("overview") or "")[:360]
+            option["duration"] = option.get("duration") or details.get("runtime")
+            if re.fullmatch(r"/[A-Za-z0-9_-]+\.(?:jpg|png|webp)", path):
+                option["cover"] = "https://image.tmdb.org/t/p/w185" + path
+                return
+        filename = str(option.get("poster") or "").removeprefix("/api/image/")
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}\.(?:jpg|png|webp)", filename):
+            return
+        try:
+            with self.sc.get(self.sc_url + "/api/image/" + filename, stream=True,
+                             allow_redirects=False, timeout=5) as response:
+                mime = response.headers.get("Content-Type", "").split(";")[0]
+                if response.ok and mime in ("image/jpeg", "image/png", "image/webp"):
+                    data = response.raw.read(160001, decode_content=True)
+                    if 0 < len(data) <= 160000:
+                        option["cover"] = "data:" + mime + ";base64," + base64.b64encode(data).decode()
+        except (requests.RequestException, OSError):
+            pass
 
     def find_candidate(self, kind, details, ctx):
         if ctx.get("selected"):
@@ -532,17 +559,24 @@ class Bridge(Decisions, Tracking):
 
     def monitor_sc(self, request_id: int, media_type: str,
                    ids: list[int], context: dict) -> None:
-        if not self.permitted(request_id, context):
-            self.save(request_id, "monitoring", media_type, ids, context)
-            return
+        permitted = self.permitted(request_id, context)
+        if not permitted:
+            row = self.seerr_db.execute(
+                "SELECT status,requestedById FROM media_request WHERE id=?",
+                (request_id,)).fetchone()
+            if (not row or row != (5, context["requester"]) or
+                    context["requester"] == self.routing["disabled"]):
+                self.save(request_id, "stopped", media_type, ids, context)
+                return
         try:
             rows = [self.sc_api("GET", f"/api/requests/{sc_id}") for sc_id in ids]
         except requests.HTTPError as error:
             if error.response.status_code != 404:
                 raise
+            context.pop("progress", None)
             self.save(request_id, "monitoring", media_type, ids, context)
             return
-        if context.get("certain"):
+        if permitted and context.get("certain") and any(r["status"] == "pending" for r in rows):
             if context.get("kind") and any(r["status"] == "pending" for r in rows):
                 self.bind_account(context)
             for row in rows:
@@ -571,10 +605,12 @@ class Bridge(Decisions, Tracking):
             context["reason"] = "tracks"
             self.save(request_id, "needs_attention", media_type, ids, context)
             return
-        if any(row.get("status") in OPEN for row in rows):
+        open_states = OPEN if permitted else {"approved", "downloading"}
+        if any(row.get("status") in open_states for row in rows):
             self.save(request_id, "running", media_type, ids, context)
             return
-        if context.get("nightly"):
+        if not permitted or context.get("nightly"):
+            context["check_after"] = 0
             self.save(request_id, "monitoring", media_type, ids, context)
             return
         if media_type == "movie":
@@ -632,14 +668,18 @@ class Bridge(Decisions, Tracking):
                 if state == "decided":
                     self.decision(request_id, media_type, ids, context)
                     continue
-                if state in ("monitoring", "running", "done") and self.track(
+                recent_transfer = state == "monitoring" and any(
+                    entry["state"] in ("approved", "downloading", "paused", "queued", "scheduled")
+                    for entry in context.get("progress", []))
+                if ids and (state == "running" or recent_transfer):
+                    self.monitor_sc(request_id, media_type, ids, context)
+                    continue
+                if state in ("monitoring", "done") and self.track(
                         request_id, media_type, ids, context, state):
                     continue
                 if state == "matching":
                     request = self.seerr_api("GET", f"/request/{request_id}")
                     self.match_request(request, context)
-                elif state == "running":
-                    self.monitor_sc(request_id, media_type, ids, context)
                 elif state == "fallback_prepare":
                     if not self.permitted(request_id, context):
                         self.save(request_id, "needs_attention", media_type, ids, context)

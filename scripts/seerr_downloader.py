@@ -3,6 +3,8 @@
 Only the authenticated technical account may delegate a request. The downloader
 continues to own track resolution, deduplication, subscribers and job approval.
 """
+from contextvars import ContextVar
+from functools import wraps
 import os
 import sqlite3
 
@@ -10,6 +12,7 @@ from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app.main import app
+from app.jobs import job_manager
 from app.auth import models
 from app.auth.deps import current_user, require
 from app.auth.jellyfin import is_administrator
@@ -17,6 +20,42 @@ from app.auth.permissions import Permission
 from app.auth.users_router import _service_client
 from app.requests import service, resolver, models as requests_db
 from app.requests.router import CreateRequest
+
+
+# The stock request resolver prepares a callable which creates the job later.
+# Carry its immutable requester through that call, including concurrent orders.
+_request_owner = ContextVar("seerr_request_owner", default=None)
+
+
+def owner_aware_resolver(resolve_request):
+    @wraps(resolve_request)
+    def resolve_with_owner(request):
+        result = resolve_request(request)
+        submit = result.submit
+
+        def submit_owned():
+            token = _request_owner.set(request.requested_by)
+            try:
+                return submit()
+            finally:
+                _request_owner.reset(token)
+
+        return resolver.Resolution(available=result.available, submit=submit_owned)
+    return resolve_with_owner
+
+
+def owner_aware_job(make_job):
+    @wraps(make_job)
+    def create(*args, **kwargs):
+        owner = _request_owner.get()
+        if owner is not None and kwargs.get("user_id") is None:
+            kwargs["user_id"] = owner
+        return make_job(*args, **kwargs)
+    return create
+
+
+resolver.resolve = owner_aware_resolver(resolver.resolve)
+job_manager._make_job = owner_aware_job(job_manager._make_job)
 
 
 class Owner(BaseModel):
